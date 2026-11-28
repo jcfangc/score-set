@@ -36,12 +36,12 @@ The old `EvalF32/F64`, `DynScoreSet32/64`, normalized evaluators, and weighted
 wrappers encoded output type and aggregation rules. Compose the corresponding
 measurements and math directly in one or more stage closures. If outputs should
 be summed, use `.sum()` or `.fold()` at the call site. If runtime configuration
-chooses heterogeneous stages, use `EvaluatorBuilder::new_dynamic::<Local, C, O>()`
-with the context and output types fixed up front; this builder type stays stable
-for zero or more stages. Choose `Shared` only when its `Send + Sync` stage
-bounds are appropriate. Evaluator types currently fix the context type,
-including any lifetime in a borrowed context, so one evaluator cannot be reused
-across distinct non-overlapping borrow lifetimes.
+chooses heterogeneous stages, use `EvaluatorBuilder::new_dynamic::<Local, Owned<C>, O>()`
+with the context family and output types fixed up front; this builder type
+stays stable for zero or more stages. For borrowed context types that vary by
+input lifetime, implement `ContextFamily` and use it in place of `Owned<C>`.
+Static plans infer Context and Output at each `iter()` call. Choose `Shared`
+only when its `Send + Sync` stage bounds are appropriate.
 
 ## Replace witnessed normalized values
 

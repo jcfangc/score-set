@@ -56,10 +56,10 @@ when stages are added. Evaluation creation and stage advancement do not allocate
 `Send + Sync`.
 
 ```rust
-use score_set::{EvaluatorBuilder, Local};
+use score_set::{EvaluatorBuilder, Local, Owned};
 
 let offset = 4;
-let evaluator = EvaluatorBuilder::new_dynamic::<Local, i32, i32>()
+let evaluator = EvaluatorBuilder::new_dynamic::<Local, Owned<i32>, i32>()
     .stage(move |value: &mut i32| {
         *value += offset;
         *value
@@ -74,11 +74,17 @@ let outputs: Vec<_> = evaluator.iter(1).collect();
 assert_eq!(outputs, [5, 10]);
 ```
 
-Dynamic stages may borrow their configuration. Both builder paths currently
-fix the context type when the evaluator is built; a context type containing a
-borrow is therefore tied to that lifetime. `Shared` adds only the thread-safety
-bounds required for sharing the evaluator; contexts and outputs do not need to
-be `Send` or `Sync` unless the caller moves the evaluation between threads.
+Dynamic stages may borrow their configuration. Use `Owned<C>` for a concrete
+context type. To reuse a dynamic evaluator with borrowed contexts from distinct
+lifetimes, implement `ContextFamily` with a lifetime-indexed associated context
+type, then use that family as the builder's context parameter. Static plans
+infer their context and output types at each `iter()` call. `Shared` adds only
+the thread-safety bounds required for sharing the evaluator; contexts and
+outputs do not need to be `Send` or `Sync` unless the caller moves the
+evaluation between threads.
+
+See [`examples/borrowed_context_family.rs`](examples/borrowed_context_family.rs)
+for a dynamic evaluator reused with disjoint borrowed input lifetimes.
 
 ## Checked values
 

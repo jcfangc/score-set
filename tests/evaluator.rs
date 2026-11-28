@@ -1,10 +1,20 @@
 use core::iter::FusedIterator;
-use score_set::{EvaluatorBuilder, Local, Shared};
+use score_set::{ContextFamily, EvaluatorBuilder, Local, Owned, Shared};
 
 #[derive(Debug, PartialEq)]
 struct Context {
     value: i32,
     trace: Vec<i32>,
+}
+
+struct BorrowedContext<'a> {
+    text: &'a str,
+}
+
+struct BorrowedContextFamily;
+
+impl ContextFamily for BorrowedContextFamily {
+    type Context<'a> = BorrowedContext<'a>;
 }
 
 #[test]
@@ -79,9 +89,26 @@ fn a_panicking_stage_advances_the_cursor_before_calling_user_code() {
 }
 
 #[test]
+fn a_panicking_dynamic_stage_keeps_exact_size_and_progress_consistent() {
+    use std::panic::{AssertUnwindSafe, catch_unwind};
+
+    let evaluator = EvaluatorBuilder::new_dynamic::<Local, Owned<()>, usize>()
+        .stage(|_: &mut ()| -> usize { panic!("dynamic stage panic") })
+        .stage(|_: &mut ()| 42)
+        .build();
+    let mut evaluation = evaluator.iter(());
+
+    assert!(catch_unwind(AssertUnwindSafe(|| evaluation.next())).is_err());
+    assert_eq!(evaluation.stage_num(), 1);
+    assert_eq!(evaluation.len(), 1);
+    assert_eq!(evaluation.next(), Some(42));
+    assert_eq!(evaluation.next(), None);
+}
+
+#[test]
 fn static_empty_and_single_stage_plans_obey_iterator_contracts() {
-    let empty = EvaluatorBuilder::new_static().build::<(), ()>();
-    let mut iter = empty.iter(());
+    let empty = EvaluatorBuilder::new_static().build();
+    let mut iter = empty.iter::<(), ()>(());
     assert_eq!(iter.size_hint(), (0, Some(0)));
     assert!(iter.next().is_none());
     assert!(iter.next().is_none());
@@ -89,7 +116,7 @@ fn static_empty_and_single_stage_plans_obey_iterator_contracts() {
     fn assert_fused<I: FusedIterator>(_: &I) {}
     assert_fused(&iter);
 
-    let dynamic_empty = EvaluatorBuilder::new_dynamic::<Local, (), ()>().build();
+    let dynamic_empty = EvaluatorBuilder::new_dynamic::<Local, Owned<()>, ()>().build();
     assert_eq!(dynamic_empty.iter(()).next(), None);
 
     let single = EvaluatorBuilder::new_static()
@@ -107,7 +134,7 @@ fn static_empty_and_single_stage_plans_obey_iterator_contracts() {
 #[test]
 fn dynamic_stages_can_borrow_configuration_and_share_one_context() {
     let factor = 4;
-    let evaluator = EvaluatorBuilder::new_dynamic::<Local, i32, i32>()
+    let evaluator = EvaluatorBuilder::new_dynamic::<Local, Owned<i32>, i32>()
         .stage(|ctx: &mut i32| {
             *ctx += factor;
             *ctx
@@ -144,7 +171,7 @@ fn shared_dynamic_and_static_plans_are_send_and_sync_when_their_stages_are() {
         .build();
     assert_send_sync(&static_plan);
 
-    let shared = EvaluatorBuilder::new_dynamic::<Shared, usize, usize>()
+    let shared = EvaluatorBuilder::new_dynamic::<Shared, Owned<usize>, usize>()
         .stage(|ctx: &mut usize| {
             *ctx += 1;
             *ctx
@@ -155,7 +182,7 @@ fn shared_dynamic_and_static_plans_are_send_and_sync_when_their_stages_are() {
 
 #[test]
 fn shared_evaluation_can_move_threads_when_its_context_can() {
-    let evaluator = EvaluatorBuilder::new_dynamic::<Shared, usize, usize>()
+    let evaluator = EvaluatorBuilder::new_dynamic::<Shared, Owned<usize>, usize>()
         .stage(|context: &mut usize| {
             *context += 1;
             *context
@@ -174,7 +201,7 @@ fn shared_evaluation_can_move_threads_when_its_context_can() {
 
 #[test]
 fn dynamic_plan_accepts_a_short_lived_context_type() {
-    let evaluator = EvaluatorBuilder::new_dynamic::<Local, String, usize>()
+    let evaluator = EvaluatorBuilder::new_dynamic::<Local, Owned<String>, usize>()
         .stage(|ctx: &mut String| ctx.len())
         .build();
     let text = String::from("short-lived input");
@@ -184,10 +211,6 @@ fn dynamic_plan_accepts_a_short_lived_context_type() {
 
 #[test]
 fn static_plan_can_process_context_with_a_short_borrowed_field() {
-    struct BorrowedContext<'a> {
-        text: &'a str,
-    }
-
     let evaluator = EvaluatorBuilder::new_static()
         .stage(|context: &mut BorrowedContext<'_>| context.text.len())
         .build();
@@ -195,6 +218,45 @@ fn static_plan_can_process_context_with_a_short_borrowed_field() {
     let text = String::from("borrowed input");
     let evaluation = evaluator.iter(BorrowedContext { text: &text });
     assert_eq!(evaluation.collect::<Vec<_>>(), [text.len()]);
+
+    {
+        let first_text = String::from("short one");
+        assert_eq!(
+            evaluator.iter(BorrowedContext { text: &first_text }).last(),
+            Some(first_text.len())
+        );
+    }
+    {
+        let second_text = String::from("another short input");
+        assert_eq!(
+            evaluator
+                .iter(BorrowedContext { text: &second_text })
+                .last(),
+            Some(second_text.len())
+        );
+    }
+}
+
+#[test]
+fn dynamic_context_family_reuses_one_evaluator_across_borrow_lifetimes() {
+    let evaluator = EvaluatorBuilder::new_dynamic::<Local, BorrowedContextFamily, usize>()
+        .stage(|context: &mut BorrowedContext<'_>| context.text.len())
+        .build();
+
+    {
+        let first = String::from("first scope");
+        assert_eq!(
+            evaluator.iter(BorrowedContext { text: &first }).last(),
+            Some(first.len())
+        );
+    }
+    {
+        let second = String::from("a disjoint second scope");
+        assert_eq!(
+            evaluator.iter(BorrowedContext { text: &second }).last(),
+            Some(second.len())
+        );
+    }
 }
 
 #[test]
@@ -211,7 +273,7 @@ fn empty_and_error_outputs_are_values_not_evaluator_control_flow() {
 
 #[test]
 fn dynamic_stage_counts_and_early_consumption_scale_linearly() {
-    let mut builder = EvaluatorBuilder::new_dynamic::<Local, usize, usize>();
+    let mut builder = EvaluatorBuilder::new_dynamic::<Local, Owned<usize>, usize>();
     for _ in 0..64 {
         builder = builder.stage(|context: &mut usize| {
             *context += 1;
@@ -248,7 +310,7 @@ fn static_and_dynamic_plans_have_the_same_execution_contract() {
             context.value
         })
         .build();
-    let dynamic_plan = EvaluatorBuilder::new_dynamic::<Local, Context, i32>()
+    let dynamic_plan = EvaluatorBuilder::new_dynamic::<Local, Owned<Context>, i32>()
         .stage(|context: &mut Context| {
             context.value += 2;
             context.trace.push(0);
@@ -285,7 +347,7 @@ fn static_and_dynamic_plans_have_the_same_execution_contract() {
 #[test]
 fn dynamic_outputs_may_borrow_independent_configuration() {
     let label = String::from("borrowed output");
-    let evaluator = EvaluatorBuilder::new_dynamic::<Local, (), &'_ str>()
+    let evaluator = EvaluatorBuilder::new_dynamic::<Local, Owned<()>, &'_ str>()
         .stage(|_: &mut ()| label.as_str())
         .build();
     assert_eq!(evaluator.iter(()).next(), Some("borrowed output"));

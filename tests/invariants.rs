@@ -149,3 +149,165 @@ fn exact_policy_accepts_generated_dyadic_partitions_and_rejects_a_positive_ulp()
         ));
     }
 }
+
+#[test]
+fn exact_and_approx_policies_match_an_independent_unbounded_integer_oracle() {
+    let mut seed = 0x8f31_0da4_c72b_569e_u64;
+    let tolerances = [0.0, f64::from_bits(1), f64::EPSILON, 1e-8, 0.25];
+
+    for exponent in 1..=53 {
+        let small = 2.0_f64.powi(-exponent);
+        let partition = [small, 1.0 - small];
+        let oracle_sum = BigUnsigned::from_f64(partition[0]);
+        let mut oracle_sum = oracle_sum;
+        oracle_sum.add_assign(&BigUnsigned::from_f64(partition[1]));
+        assert_eq!(oracle_sum, BigUnsigned::from_f64(1.0));
+        assert!(Vs01::<_, Exact>::try_new(partition).is_ok());
+    }
+
+    for case in 0..512 {
+        let count = 1 + (case % 7);
+        let mut values = Vec::with_capacity(count);
+        for _ in 0..count {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            let exponent = (seed >> 53) % 1023;
+            let fraction = seed & ((1_u64 << 52) - 1);
+            let bits = (exponent << 52) | fraction;
+            values.push(f64::from_bits(bits));
+        }
+        // Include subnormal values and values that place terms in distant limbs.
+        if case % 4 == 0 {
+            values[0] = f64::from_bits(1);
+        }
+        if case % 8 == 0 {
+            values[0] = 0.5;
+            values.push(f64::from_bits(0x1));
+            values.push(f64::from_bits(1022_u64 << 52));
+        }
+
+        let mut exact_sum = BigUnsigned::zero();
+        for value in &values {
+            exact_sum.add_assign(&BigUnsigned::from_f64(*value));
+        }
+        let one = BigUnsigned::from_f64(1.0);
+        assert_eq!(
+            Vs01::<_, Exact>::try_new(values.as_slice()).is_ok(),
+            exact_sum == one,
+            "exact policy disagreement in generated case {case}"
+        );
+
+        let difference = exact_sum.abs_difference(&one);
+        for tolerance in tolerances {
+            let within_tolerance = difference <= BigUnsigned::from_f64(tolerance);
+            assert_eq!(
+                Vs01::<_, Approx>::try_new(values.as_slice(), tolerance).is_ok(),
+                within_tolerance,
+                "approx policy disagreement in generated case {case} with tolerance {tolerance}"
+            );
+        }
+    }
+}
+
+/// Test-only arbitrary-width integer in units of the f64 minimum subnormal.
+/// This intentionally uses a growable limb vector rather than the production
+/// fixed-width accumulator.
+#[derive(Clone, Debug, Eq, PartialEq)]
+struct BigUnsigned(Vec<u64>);
+
+impl BigUnsigned {
+    fn zero() -> Self {
+        Self(Vec::new())
+    }
+
+    fn from_f64(value: f64) -> Self {
+        let bits = value.to_bits();
+        let exponent = ((bits >> 52) & 0x7ff) as usize;
+        let fraction = bits & ((1_u64 << 52) - 1);
+        let (significand, shift) = if exponent == 0 {
+            (fraction, 0)
+        } else {
+            ((1_u64 << 52) | fraction, exponent - 1)
+        };
+        let mut result = Self::zero();
+        result.add_shifted(significand, shift);
+        result
+    }
+
+    fn add_shifted(&mut self, significand: u64, shift: usize) {
+        let word = shift / 64;
+        let offset = shift % 64;
+        let expanded = (significand as u128) << offset;
+        self.add_word(word, expanded as u64);
+        self.add_word(word + 1, (expanded >> 64) as u64);
+    }
+
+    fn add_word(&mut self, mut index: usize, mut value: u64) {
+        while value != 0 {
+            while self.0.len() <= index {
+                self.0.push(0);
+            }
+            let (sum, carry) = self.0[index].overflowing_add(value);
+            self.0[index] = sum;
+            value = u64::from(carry);
+            index += 1;
+        }
+    }
+
+    fn add_assign(&mut self, other: &Self) {
+        for (index, word) in other.0.iter().copied().enumerate() {
+            self.add_word(index, word);
+        }
+    }
+
+    fn abs_difference(&self, other: &Self) -> Self {
+        let (larger, smaller) = if self >= other {
+            (self, other)
+        } else {
+            (other, self)
+        };
+        let mut result = Vec::with_capacity(larger.0.len().max(smaller.0.len()));
+        let mut borrow = false;
+        for index in 0..larger.0.len().max(smaller.0.len()) {
+            let left = larger.0.get(index).copied().unwrap_or(0);
+            let right = smaller.0.get(index).copied().unwrap_or(0);
+            let (partial, borrow_a) = left.overflowing_sub(right);
+            let (difference, borrow_b) = partial.overflowing_sub(u64::from(borrow));
+            result.push(difference);
+            borrow = borrow_a || borrow_b;
+        }
+        debug_assert!(!borrow);
+        while result.last() == Some(&0) {
+            result.pop();
+        }
+        Self(result)
+    }
+}
+
+impl Ord for BigUnsigned {
+    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
+        let left_len = self
+            .0
+            .iter()
+            .rposition(|word| *word != 0)
+            .map_or(0, |i| i + 1);
+        let right_len = other
+            .0
+            .iter()
+            .rposition(|word| *word != 0)
+            .map_or(0, |i| i + 1);
+        left_len.cmp(&right_len).then_with(|| {
+            (0..left_len)
+                .rev()
+                .map(|i| self.0[i])
+                .cmp((0..right_len).rev().map(|i| other.0[i]))
+        })
+    }
+}
+
+impl PartialOrd for BigUnsigned {
+    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
+        Some(self.cmp(other))
+    }
+}
