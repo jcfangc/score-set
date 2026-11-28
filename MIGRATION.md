@@ -36,8 +36,12 @@ The old `EvalF32/F64`, `DynScoreSet32/64`, normalized evaluators, and weighted
 wrappers encoded output type and aggregation rules. Compose the corresponding
 measurements and math directly in one or more stage closures. If outputs should
 be summed, use `.sum()` or `.fold()` at the call site. If runtime configuration
-chooses heterogeneous stages, use `EvaluatorBuilder::new_dynamic::<Local>()`;
-choose `Shared` only when its `Send + Sync` stage bounds are appropriate.
+chooses heterogeneous stages, use `EvaluatorBuilder::new_dynamic::<Local, C, O>()`
+with the context and output types fixed up front; this builder type stays stable
+for zero or more stages. Choose `Shared` only when its `Send + Sync` stage
+bounds are appropriate. Evaluator types currently fix the context type,
+including any lifetime in a borrowed context, so one evaluator cannot be reused
+across distinct non-overlapping borrow lifetimes.
 
 ## Replace witnessed normalized values
 
@@ -46,7 +50,7 @@ validation with panic on failure. The value is preserved exactly; neither
 constructor clamps or normalizes it.
 
 Use `Vs01::<_, Exact>::new(values)` for an exact binary-value sum of one,
-`Vs01::<_, Rounded>::try_new(values)` for native left-to-right floating-point
-sum semantics, or `Vs01::<_, Approx>::try_new(values, tolerance)` for an
+`Vs01::<_, Rounded>::new(values)` or `try_new` for native left-to-right floating-point
+sum semantics, or `Vs01::<_, Approx>::new(values, tolerance)` or `try_new` for an
 explicit absolute tolerance. Select the policy based on the application's
 mathematical contract.

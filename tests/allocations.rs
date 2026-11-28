@@ -42,7 +42,7 @@ fn creating_and_advancing_evaluations_does_not_allocate() {
             *context
         })
         .build();
-    let dynamic_plan = EvaluatorBuilder::new_dynamic::<Local>()
+    let dynamic_plan = EvaluatorBuilder::new_dynamic::<Local, usize, usize>()
         .stage(|context: &mut usize| {
             *context += 1;
             *context
@@ -55,10 +55,21 @@ fn creating_and_advancing_evaluations_does_not_allocate() {
 
     ALLOCATIONS.store(0, Ordering::SeqCst);
     TRACKING.store(true, Ordering::SeqCst);
+    let built_static_plan = EvaluatorBuilder::new_static()
+        .stage(|context: &mut usize| {
+            *context += 1;
+            *context
+        })
+        .stage(|context: &mut usize| {
+            *context += 1;
+            *context
+        })
+        .build();
+    let built_static_sum = built_static_plan.iter(0).sum::<usize>();
     let static_sum = static_plan.iter(0).sum::<usize>();
     let dynamic_sum = dynamic_plan.iter(0).sum::<usize>();
     TRACKING.store(false, Ordering::SeqCst);
 
-    assert_eq!((static_sum, dynamic_sum), (3, 3));
+    assert_eq!((built_static_sum, static_sum, dynamic_sum), (3, 3, 3));
     assert_eq!(ALLOCATIONS.load(Ordering::SeqCst), 0);
 }

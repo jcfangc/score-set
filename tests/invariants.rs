@@ -2,6 +2,11 @@ use score_set::{Approx, Exact, Rounded, V01, V01Error, Vs01, Vs01Error};
 
 #[test]
 fn v01_validates_f32_and_f64_without_changing_values() {
+    assert_eq!(std::mem::size_of::<V01<f64>>(), std::mem::size_of::<f64>());
+    assert_eq!(
+        std::mem::align_of::<V01<f64>>(),
+        std::mem::align_of::<f64>()
+    );
     assert_eq!(V01::try_new(0.0_f32).unwrap().into_inner(), 0.0);
     assert_eq!(V01::new(1.0_f64).get(), 1.0);
     assert_eq!(V01::new(-0.0_f64).get().to_bits(), (-0.0_f64).to_bits());
@@ -35,6 +40,10 @@ fn exact_sum_uses_the_exact_binary_values() {
 
 #[test]
 fn rounded_sum_is_left_to_right_in_native_precision() {
+    assert_eq!(
+        Vs01::<_, Rounded>::new([0.25_f64, 0.75]).values(),
+        &[0.25, 0.75]
+    );
     let rounded = Vs01::<_, Rounded>::try_new([0.1_f32, 0.2, 0.7]).unwrap();
     assert_eq!(rounded.values(), &[0.1, 0.2, 0.7]);
     assert!(matches!(
@@ -52,6 +61,12 @@ fn rounded_sum_is_left_to_right_in_native_precision() {
 
 #[test]
 fn approximate_sum_checks_exact_total_against_explicit_tolerance() {
+    assert_eq!(
+        Vs01::<_, Approx>::new([0.25_f64, 0.75], 0.0)
+            .policy()
+            .tolerance(),
+        0.0
+    );
     let values = [0.1_f64, 0.2, 0.7];
     let checked = Vs01::<_, Approx>::try_new(values, 1e-15).unwrap();
     assert_eq!(checked.policy().tolerance(), 1e-15);
@@ -123,6 +138,8 @@ fn exact_policy_accepts_generated_dyadic_partitions_and_rejects_a_positive_ulp()
             numerator as f64 / denominator,
             complement as f64 / denominator,
         ];
+        // Independent integer-rational oracle: both values share denominator 2^32.
+        assert_eq!(numerator + complement, 1_u64 << 32);
         assert!(Vs01::<_, Exact>::try_new(values).is_ok());
 
         let perturbed = [values[0], values[1], f64::from_bits(1)];

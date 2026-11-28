@@ -9,9 +9,6 @@ repository = "https://github.com/jcfangc/score-set"
 keywords = ["progressive", "evaluator", "iterator", "invariants", "no-std"]
 categories = ["algorithms", "no-std", "science"]
 
-[lib]
-doctest = false
-
 [[bench]]
 name = "evaluator"
 harness = false

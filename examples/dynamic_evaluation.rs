@@ -2,7 +2,7 @@ use score_set::{EvaluatorBuilder, Shared};
 
 fn main() {
     let adjustment = 5;
-    let evaluator = EvaluatorBuilder::new_dynamic::<Shared>()
+    let evaluator = EvaluatorBuilder::new_dynamic::<Shared, i64, i64>()
         .stage(move |context: &mut i64| {
             *context += adjustment;
             *context

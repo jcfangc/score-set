@@ -14,18 +14,47 @@ impl EvaluatorBuilder {
     }
 
     /// Starts a runtime-configured evaluator builder.
-    pub fn new_dynamic<M>() -> DynamicBuilderStart<M>
+    ///
+    /// The context and output types are fixed up front so the builder remains
+    /// the same type when zero or more stages are appended.
+    pub fn new_dynamic<'s, M, C, O>() -> DynamicEvaluatorBuilder<'s, M, C, O>
     where
-        M: DynamicMode,
+        M: DynamicMode<C, O>,
+        C: 's,
+        O: 's,
     {
-        DynamicBuilderStart(PhantomData)
+        DynamicEvaluatorBuilder {
+            stages: Vec::new(),
+            marker: PhantomData,
+        }
     }
 }
 
 /// Marker selecting a dynamically dispatched evaluator that is local to a thread.
+///
+/// A local evaluator does not acquire `Send` through type erasure:
+///
+/// ```compile_fail
+/// use score_set::{EvaluatorBuilder, Local};
+/// let evaluator = EvaluatorBuilder::new_dynamic::<Local, (), ()>()
+///     .stage(|_: &mut ()| ())
+///     .build();
+/// fn assert_send<T: Send>(_: T) {}
+/// assert_send(evaluator);
+/// ```
 pub struct Local;
 
 /// Marker selecting a dynamically dispatched evaluator whose stages are thread-safe.
+///
+/// A `Shared` stage must be both `Send` and `Sync`:
+///
+/// ```compile_fail
+/// use score_set::{EvaluatorBuilder, Shared};
+/// use std::rc::Rc;
+/// let capture = Rc::new(());
+/// let _ = EvaluatorBuilder::new_dynamic::<Shared, (), ()>()
+///     .stage(move |_: &mut ()| drop(capture));
+/// ```
 pub struct Shared;
 
 mod mode_sealed {
@@ -36,9 +65,26 @@ mod mode_sealed {
 
 /// Thread-safety policy for dynamic stage storage.
 #[doc(hidden)]
-pub trait DynamicMode: mode_sealed::Sealed {}
-impl DynamicMode for Local {}
-impl DynamicMode for Shared {}
+pub trait DynamicMode<C, O>: mode_sealed::Sealed {
+    type Stage<'s>: Fn(&mut C) -> O + 's + ?Sized
+    where
+        C: 's,
+        O: 's;
+}
+impl<C, O> DynamicMode<C, O> for Local {
+    type Stage<'s>
+        = dyn Fn(&mut C) -> O + 's
+    where
+        C: 's,
+        O: 's;
+}
+impl<C, O> DynamicMode<C, O> for Shared {
+    type Stage<'s>
+        = dyn Fn(&mut C) -> O + Send + Sync + 's
+    where
+        C: 's,
+        O: 's;
+}
 
 /// A builder that stores heterogeneous stages in their concrete types.
 pub struct StaticEvaluatorBuilder<S> {
@@ -72,92 +118,50 @@ impl<S> StaticEvaluatorBuilder<S> {
 /// A builder that stores runtime-selected heterogeneous stages.
 pub struct DynamicEvaluatorBuilder<'s, M, C, O>
 where
-    M: DynamicMode,
+    M: DynamicMode<C, O>,
+    C: 's,
+    O: 's,
 {
-    stages: Vec<DynStage<O>>,
+    stages: Vec<Box<M::Stage<'s>>>,
     marker: DynamicStageMarker<'s, C, O, M>,
 }
 
-/// An untyped starting point for selecting a dynamic evaluator mode.
-pub struct DynamicBuilderStart<M>(PhantomData<M>);
-
-impl<M: DynamicMode> DynamicBuilderStart<M> {
-    /// Builds an empty evaluator when the context and output types are supplied.
-    pub fn build<C, O>(self) -> Evaluator<DynamicStages<'static, O, M>, C, O> {
-        Evaluator {
-            stages: DynamicStages {
-                stages: Vec::new(),
-                marker: PhantomData,
-            },
-            marker: PhantomData,
-        }
-    }
-}
-
-impl DynamicBuilderStart<Local> {
-    /// Adds the first local stage and infers the evaluator input and output types.
-    pub fn stage<'s, C, O, F>(self, stage: F) -> DynamicEvaluatorBuilder<'s, Local, C, O>
-    where
-        F: Fn(&mut C) -> O + 's,
-    {
-        DynamicEvaluatorBuilder {
-            stages: alloc::vec![DynStage::<O>::new::<C, F>(stage)],
-            marker: PhantomData,
-        }
-    }
-}
-
-impl DynamicBuilderStart<Shared> {
-    /// Adds the first thread-safe stage and infers the evaluator input and output types.
-    pub fn stage<'s, C, O, F>(self, stage: F) -> DynamicEvaluatorBuilder<'s, Shared, C, O>
-    where
-        F: Fn(&mut C) -> O + Send + Sync + 's,
-    {
-        DynamicEvaluatorBuilder {
-            stages: alloc::vec![DynStage::<O>::new::<C, F>(stage)],
-            marker: PhantomData,
-        }
-    }
-}
-
-impl<'s, C, O> DynamicEvaluatorBuilder<'s, Local, C, O> {
+impl<'s, C: 's, O: 's> DynamicEvaluatorBuilder<'s, Local, C, O> {
     /// Adds a local stage. The closure may borrow data for `'s`.
     pub fn stage<F>(mut self, stage: F) -> Self
     where
         F: Fn(&mut C) -> O + 's,
     {
-        self.stages.push(DynStage::<O>::new::<C, F>(stage));
+        self.stages.push(Box::new(stage));
         self
     }
 
     /// Builds a reusable dynamic evaluator plan.
-    pub fn build(self) -> Evaluator<DynamicStages<'s, O, Local>, C, O> {
+    pub fn build(self) -> Evaluator<DynamicStages<'s, C, O, Local>, C, O> {
         Evaluator {
             stages: DynamicStages {
                 stages: self.stages,
-                marker: PhantomData,
             },
             marker: PhantomData,
         }
     }
 }
 
-impl<'s, C, O> DynamicEvaluatorBuilder<'s, Shared, C, O> {
+impl<'s, C: 's, O: 's> DynamicEvaluatorBuilder<'s, Shared, C, O> {
     /// Adds a thread-safe dynamic stage. The closure may borrow data for `'s`.
     pub fn stage<F>(mut self, stage: F) -> Self
     where
         F: Fn(&mut C) -> O + Send + Sync + 's,
     {
-        self.stages.push(DynStage::<O>::new::<C, F>(stage));
+        self.stages.push(Box::new(stage));
         self
     }
 
     /// Builds a reusable dynamic evaluator plan.
-    pub fn build(self) -> Evaluator<DynamicStages<'s, O, Shared>, C, O> {
+    pub fn build(self) -> Evaluator<DynamicStages<'s, C, O, Shared>, C, O> {
         Evaluator {
             stages: DynamicStages {
                 stages: self.stages,
-                marker: PhantomData,
             },
             marker: PhantomData,
         }
@@ -229,11 +233,7 @@ where
     type Item = O;
 
     fn next(&mut self) -> Option<Self::Item> {
-        let result = self.cursor.next(&mut self.context);
-        if result.is_some() {
-            self.stage_num += 1;
-        }
-        result
+        self.cursor.next(&mut self.context, &mut self.stage_num)
     }
 
     fn size_hint(&self) -> (usize, Option<usize>) {
@@ -257,7 +257,7 @@ pub trait StageStorage<C, O>: storage_sealed::Sealed {
 
 #[doc(hidden)]
 pub trait StageCursor<C, O> {
-    fn next(&mut self, context: &mut C) -> Option<O>;
+    fn next(&mut self, context: &mut C, stage_num: &mut usize) -> Option<O>;
 }
 
 #[doc(hidden)]
@@ -268,7 +268,7 @@ pub struct Cons<H, T>(H, T);
 #[doc(hidden)]
 pub struct EmptyCursor<O>(PhantomData<fn() -> O>);
 impl<C, O> StageCursor<C, O> for EmptyCursor<O> {
-    fn next(&mut self, _: &mut C) -> Option<O> {
+    fn next(&mut self, _: &mut C, _: &mut usize) -> Option<O> {
         None
     }
 }
@@ -281,8 +281,10 @@ impl<C, O, F> StageCursor<C, O> for OnceCursor<'_, F>
 where
     F: Fn(&mut C) -> O,
 {
-    fn next(&mut self, context: &mut C) -> Option<O> {
-        self.stage.take().map(|stage| stage(context))
+    fn next(&mut self, context: &mut C, stage_num: &mut usize) -> Option<O> {
+        let stage = self.stage.take()?;
+        *stage_num += 1;
+        Some(stage(context))
     }
 }
 
@@ -297,14 +299,14 @@ where
     A: StageCursor<C, O>,
     B: StageCursor<C, O>,
 {
-    fn next(&mut self, context: &mut C) -> Option<O> {
+    fn next(&mut self, context: &mut C, stage_num: &mut usize) -> Option<O> {
         if !self.first_finished {
-            if let Some(value) = self.first.next(context) {
+            if let Some(value) = self.first.next(context, stage_num) {
                 return Some(value);
             }
             self.first_finished = true;
         }
-        self.second.next(context)
+        self.second.next(context, stage_num)
     }
 }
 
@@ -341,84 +343,36 @@ where
     }
 }
 
-struct DynStage<O> {
-    data: *mut (),
-    call: unsafe fn(*mut (), *mut ()) -> O,
-    drop_data: unsafe fn(*mut ()),
-}
-
-impl<O> DynStage<O> {
-    fn new<C, F>(stage: F) -> Self
-    where
-        F: Fn(&mut C) -> O,
-    {
-        unsafe fn call<F, C, O>(data: *mut (), context: *mut ()) -> O
-        where
-            F: Fn(&mut C) -> O,
-        {
-            // `data` points to the Box<F> allocated in `new` and is retained
-            // until `drop_data` destroys that allocation. The context and
-            // pointer originates from a correctly typed mutable reference.
-            let context = unsafe { &mut *context.cast::<C>() };
-            unsafe { (&*data.cast::<F>())(context) }
-        }
-
-        unsafe fn drop_data<F>(data: *mut ()) {
-            // This is the unique pointer produced by Box::into_raw in `new`.
-            unsafe { drop(Box::from_raw(data.cast::<F>())) };
-        }
-
-        Self {
-            data: Box::into_raw(Box::new(stage)).cast(),
-            call: call::<F, C, O>,
-            drop_data: drop_data::<F>,
-        }
-    }
-
-    unsafe fn call<C>(&self, context: &mut C) -> O {
-        // The stage allocation remains live for the lifetime of this entry.
-        unsafe { (self.call)(self.data, (context as *mut C).cast()) }
-    }
-}
-
-impl<O> Drop for DynStage<O> {
-    fn drop(&mut self) {
-        // `data` is dropped exactly once by its matching monomorphized function.
-        unsafe { (self.drop_data)(self.data) }
-    }
+#[doc(hidden)]
+pub struct DynamicStages<'s, C, O, M: DynamicMode<C, O>>
+where
+    C: 's,
+    O: 's,
+{
+    stages: Vec<Box<M::Stage<'s>>>,
 }
 
 #[doc(hidden)]
-pub struct DynamicStages<'s, O, M: DynamicMode> {
-    stages: Vec<DynStage<O>>,
-    marker: PhantomData<(&'s (), M)>,
-}
-
-// Shared storage is built only by `DynamicEvaluatorBuilder<Shared>`, whose
-// stage method requires every erased closure to be both Send and Sync.
-unsafe impl<'s, O> Send for DynamicStages<'s, O, Shared> {}
-unsafe impl<'s, O> Sync for DynamicStages<'s, O, Shared> {}
-
-#[doc(hidden)]
-pub struct DynamicCursor<'a, 's, C, O, M: DynamicMode> {
-    stages: &'a [DynStage<O>],
+pub struct DynamicCursor<'a, 's, C, O, M: DynamicMode<C, O>>
+where
+    C: 's,
+    O: 's,
+{
+    stages: &'a [Box<M::Stage<'s>>],
     marker: DynamicStageMarker<'s, C, O, M>,
     index: usize,
 }
 
-// A Shared cursor only holds immutable references to stages created from
-// `Send + Sync` closures, so moving its cursor between threads is safe.
-unsafe impl<'a, 's, C, O> Send for DynamicCursor<'a, 's, C, O, Shared> {}
-
-impl<C, O, M: DynamicMode> StageCursor<C, O> for DynamicCursor<'_, '_, C, O, M> {
-    fn next(&mut self, context: &mut C) -> Option<O> {
+impl<'s, C: 's, O: 's, M: DynamicMode<C, O>> StageCursor<C, O> for DynamicCursor<'_, 's, C, O, M> {
+    fn next(&mut self, context: &mut C, stage_num: &mut usize) -> Option<O> {
         let stage = self.stages.get(self.index)?;
         self.index += 1;
-        Some(unsafe { stage.call::<C>(context) })
+        *stage_num += 1;
+        Some(stage(context))
     }
 }
 
-impl<'s, C, O, M: DynamicMode> StageStorage<C, O> for DynamicStages<'s, O, M> {
+impl<'s, C: 's, O: 's, M: DynamicMode<C, O>> StageStorage<C, O> for DynamicStages<'s, C, O, M> {
     type Cursor<'a>
         = DynamicCursor<'a, 's, C, O, M>
     where
@@ -439,5 +393,5 @@ mod storage_sealed {
     pub trait Sealed {}
     impl Sealed for super::Nil {}
     impl<H, T> Sealed for super::Cons<H, T> {}
-    impl<'s, O, M: super::DynamicMode> Sealed for super::DynamicStages<'s, O, M> {}
+    impl<'s, C: 's, O: 's, M: super::DynamicMode<C, O>> Sealed for super::DynamicStages<'s, C, O, M> {}
 }

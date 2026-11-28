@@ -133,6 +133,13 @@ impl<S: ValueStorage> Vs01<S, Exact> {
 }
 
 impl<S: ValueStorage> Vs01<S, Rounded> {
+    /// Validates values, panicking if they are empty, out of range, or do not
+    /// sum to one using left-to-right native-precision arithmetic.
+    pub fn new(values: S) -> Self {
+        Self::try_new(values)
+            .expect("values must be nonempty, in [0, 1], and sum to one using rounded summation")
+    }
+
     /// Validates values using a left-to-right sum in the element's native precision.
     pub fn try_new(values: S) -> Result<Self, Vs01Error> {
         validate_elements(values.values())?;
@@ -152,6 +159,13 @@ impl<S: ValueStorage> Vs01<S, Rounded> {
 }
 
 impl<S: ValueStorage> Vs01<S, Approx> {
+    /// Validates values, panicking if they are empty, out of range, or outside
+    /// the supplied exact-sum tolerance.
+    pub fn new(values: S, tolerance: f64) -> Self {
+        Self::try_new(values, tolerance)
+            .expect("values must be nonempty, in [0, 1], and within the exact-sum tolerance")
+    }
+
     /// Validates values against an exact-sum absolute tolerance.
     pub fn try_new(values: S, tolerance: f64) -> Result<Self, Vs01Error> {
         if !tolerance.is_finite() || tolerance < 0.0 {

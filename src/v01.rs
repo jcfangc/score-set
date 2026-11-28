@@ -49,6 +49,7 @@ impl UnitValue for f64 {
 
 /// A value validated to lie in `[0, 1]`.
 #[derive(Clone, Copy, Debug, PartialEq, PartialOrd)]
+#[repr(transparent)]
 pub struct V01<T>(T);
 
 impl<T: UnitValue> V01<T> {
