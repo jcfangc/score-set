@@ -4,25 +4,25 @@
 
 ### Breaking changes
 
-- Replaced `PartialEvalF32/F64` with `EvaluatorBuilder`, reusable `Evaluator`
-  plans, and lazy `Evaluation` iterators.
+- Replaced `PartialEvalF32/F64` with tuple-constructed `Evaluator` plans,
+  runtime `EvaluatorBuilder` constructors, and lazy `Evaluation` iterators.
 - Removed `EvalF32/F64`, `Measure`, `Map01F32/F64`, `NormalizedEval32/64`,
   `Weighted32/64`, `DynScoreSet32/64`, and the `metric32/64` and `weight32/64`
   helpers. These APIs coupled execution to fixed numeric scoring semantics.
 - Replaced `Witnessed<T, V01>` with validated `V01<T>` values.
-- Added `Vs01<S, P>` for explicitly validated collection sum invariants.
+- Added `Vs01<T, P>` for explicitly validated collection sum invariants.
 - Removed the `witnessed` dependency.
 - Raised the crate version to 4.0.0.
 
 ### Migration
 
-Replace a two-stage partial evaluator with an ordered builder:
+Replace a two-stage partial evaluator with a statically typed closure tuple:
 
 ```rust
-let evaluator = EvaluatorBuilder::new_static()
-    .stage(|context: &mut Context| first_stage(context))
-    .stage(|context: &mut Context| second_stage(context))
-    .build();
+let evaluator = Evaluator::new_static((
+    |context: &mut Context| first_stage(context),
+    |context: &mut Context| second_stage(context),
+));
 
 for output in evaluator.iter(context) {
     consume(output);

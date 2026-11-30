@@ -1,4 +1,4 @@
-use score_set::{EvaluatorBuilder, Local, Owned};
+use score_set::{Evaluator, EvaluatorBuilder};
 use std::{
     hint::black_box,
     time::{Duration, Instant},
@@ -179,26 +179,26 @@ fn balanced_iter<T: BalancedStorage>(plan: &T, context: f64) -> BalancedEvaluati
 
 macro_rules! static_plan {
     ($($stage:tt),+ $(,)?) => {{
-        let builder = EvaluatorBuilder::new_static();
-        $(let increment = 1.0 + (($stage % 3) as f64);
-        let builder = builder.stage(move |context: &mut f64| {
-            *context += increment;
-            *context
-        });)*
-        builder.build()
+        Evaluator::new_static(($({
+            let increment = 1.0 + (($stage % 3) as f64);
+            move |context: &mut f64| {
+                *context += increment;
+                *context
+            }
+        },)+))
     }};
 }
 
 macro_rules! static_plan_with_seed {
     ($seed:expr; $($stage:tt),+ $(,)?) => {{
         let base = $seed;
-        let builder = EvaluatorBuilder::new_static();
-        $(let increment = base + (($stage % 3) as f64);
-        let builder = builder.stage(move |context: &mut f64| {
-            *context += increment;
-            *context
-        });)*
-        builder.build()
+        Evaluator::new_static(($({
+            let increment = base + (($stage % 3) as f64);
+            move |context: &mut f64| {
+                *context += increment;
+                *context
+            }
+        },)+))
     }};
 }
 
@@ -248,19 +248,19 @@ fn report_sized(name: &str, iterations: usize, mut run: impl FnMut() -> f64) {
 }
 
 fn main() {
-    let static_plan = EvaluatorBuilder::new_static()
-        .stage(|context: &mut f64| {
+    let static_plan = Evaluator::new_static((
+        |context: &mut f64| {
             *context += 1.0;
             *context
-        })
-        .stage(|context: &mut f64| {
+        },
+        |context: &mut f64| {
             *context *= 2.0;
             *context
-        })
-        .build();
-    let static_empty = EvaluatorBuilder::new_static().build();
+        },
+    ));
+    let static_empty = Evaluator::new_static(());
     let static_one = static_plan!(0);
-    let dynamic_plan = EvaluatorBuilder::new_dynamic::<Local, Owned<f64>, f64>()
+    let dynamic_plan = EvaluatorBuilder::new_dynamic_local::<f64, f64>()
         .stage(|context: &mut f64| {
             *context += 1.0;
             *context
@@ -270,42 +270,42 @@ fn main() {
             *context
         })
         .build();
-    let static_eight = EvaluatorBuilder::new_static()
-        .stage(|context: &mut f64| {
+    let static_eight = Evaluator::new_static((
+        |context: &mut f64| {
             *context += 1.0;
             *context
-        })
-        .stage(|context: &mut f64| {
+        },
+        |context: &mut f64| {
             *context += 1.0;
             *context
-        })
-        .stage(|context: &mut f64| {
+        },
+        |context: &mut f64| {
             *context += 1.0;
             *context
-        })
-        .stage(|context: &mut f64| {
+        },
+        |context: &mut f64| {
             *context += 1.0;
             *context
-        })
-        .stage(|context: &mut f64| {
+        },
+        |context: &mut f64| {
             *context += 1.0;
             *context
-        })
-        .stage(|context: &mut f64| {
+        },
+        |context: &mut f64| {
             *context += 1.0;
             *context
-        })
-        .stage(|context: &mut f64| {
+        },
+        |context: &mut f64| {
             *context += 1.0;
             *context
-        })
-        .stage(|context: &mut f64| {
+        },
+        |context: &mut f64| {
             *context += 1.0;
             *context
-        })
-        .build();
+        },
+    ));
     let static_four = static_plan!(0, 1, 2, 3);
-    let mut dynamic_builder = EvaluatorBuilder::new_dynamic::<Local, Owned<f64>, f64>();
+    let mut dynamic_builder = EvaluatorBuilder::new_dynamic_local::<f64, f64>();
     for _ in 0..64 {
         dynamic_builder = dynamic_builder.stage(|context: &mut f64| {
             *context += 1.0;
@@ -323,20 +323,20 @@ fn main() {
         25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47,
         48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63,
     );
-    let buffer_static = EvaluatorBuilder::new_static()
-        .stage(|context: &mut BufferContext| {
+    let buffer_static = Evaluator::new_static((
+        |context: &mut BufferContext| {
             context.work.clear();
             context.work.extend_from_slice(&context.input);
             context.work.iter().sum::<f64>()
-        })
-        .stage(|context: &mut BufferContext| {
+        },
+        |context: &mut BufferContext| {
             for value in &mut context.work {
                 *value *= 2.0;
             }
             context.work.iter().sum::<f64>()
-        })
-        .build();
-    let buffer_dynamic = EvaluatorBuilder::new_dynamic::<Local, Owned<BufferContext>, f64>()
+        },
+    ));
+    let buffer_dynamic = EvaluatorBuilder::new_dynamic_local::<BufferContext, f64>()
         .stage(|context: &mut BufferContext| {
             context.work.clear();
             context.work.extend_from_slice(&context.input);
@@ -487,7 +487,7 @@ fn main() {
     report_sized("dynamic64 plan build", 5_000, || {
         build_seed = build_seed.wrapping_add(1);
         let seed = black_box(build_seed);
-        let mut builder = EvaluatorBuilder::new_dynamic::<Local, Owned<f64>, f64>();
+        let mut builder = EvaluatorBuilder::new_dynamic_local::<f64, f64>();
         for stage_index in 0..64 {
             let increment = ((seed + stage_index) % 3 + 1) as f64;
             builder = builder.stage(move |context: &mut f64| {

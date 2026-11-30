@@ -9,8 +9,8 @@ mod v01;
 mod vs01;
 
 pub use evaluator::{
-    ContextFamily, DynamicEvaluatorBuilder, Evaluation, Evaluator, EvaluatorBuilder, Local, Owned,
-    Shared, StaticEvaluatorBuilder,
+    ContextFamily, DynamicEvaluatorBuilder, DynamicLocalFamilyEvaluatorBuilder,
+    DynamicSharedFamilyEvaluatorBuilder, Evaluation, Evaluator, EvaluatorBuilder,
 };
 pub use v01::{V01, V01Error};
 pub use vs01::{Approx, Exact, Rounded, Vs01, Vs01Error};

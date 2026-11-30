@@ -1,5 +1,5 @@
 use crate::v01::UnitValue;
-use alloc::{boxed::Box, vec::Vec};
+use alloc::vec::Vec;
 
 /// Validation error for [`Vs01`].
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -32,64 +32,22 @@ impl Approx {
     }
 }
 
-mod storage_sealed {
-    pub trait Sealed {}
-    impl<T> Sealed for alloc::vec::Vec<T> {}
-    impl<T, const N: usize> Sealed for [T; N] {}
-    impl<T> Sealed for alloc::boxed::Box<[T]> {}
-    impl<T> Sealed for &[T] {}
-}
-
-/// Read-only contiguous storage accepted by [`Vs01`]. This trait is sealed.
-#[doc(hidden)]
-pub trait ValueStorage: storage_sealed::Sealed {
-    /// The stored floating-point type.
-    type Item: UnitValue;
-    /// Returns the immutable elements.
-    fn values(&self) -> &[Self::Item];
-}
-
-impl<T: UnitValue> ValueStorage for Vec<T> {
-    type Item = T;
-    fn values(&self) -> &[T] {
-        self
-    }
-}
-impl<T: UnitValue, const N: usize> ValueStorage for [T; N] {
-    type Item = T;
-    fn values(&self) -> &[T] {
-        self
-    }
-}
-impl<T: UnitValue> ValueStorage for Box<[T]> {
-    type Item = T;
-    fn values(&self) -> &[T] {
-        self
-    }
-}
-impl<T: UnitValue> ValueStorage for &[T] {
-    type Item = T;
-    fn values(&self) -> &[T] {
-        self
-    }
-}
-
-/// A validated nonempty collection whose elements lie in `[0, 1]` and whose
-/// sum satisfies policy `P`.
-pub struct Vs01<S, P> {
-    values: S,
+/// A validated, materialized nonempty collection whose elements lie in `[0, 1]`
+/// and whose sum satisfies policy `P`.
+pub struct Vs01<T, P> {
+    values: Vec<T>,
     policy: P,
 }
 
-impl<S: ValueStorage, P> Vs01<S, P> {
+impl<T: UnitValue, P> Vs01<T, P> {
     /// Returns the immutable validated values.
-    pub fn values(&self) -> &[S::Item] {
-        self.values.values()
+    pub fn values(&self) -> &[T] {
+        &self.values
     }
 
     /// Returns the number of values.
     pub fn len(&self) -> usize {
-        self.values.values().len()
+        self.values.len()
     }
 
     /// Returns whether this set is empty. Valid `Vs01` values are never empty.
@@ -97,8 +55,8 @@ impl<S: ValueStorage, P> Vs01<S, P> {
         false
     }
 
-    /// Returns the validated storage by value.
-    pub fn into_inner(self) -> S {
+    /// Returns the validated values by value.
+    pub fn into_inner(self) -> Vec<T> {
         self.values
     }
 
@@ -108,17 +66,25 @@ impl<S: ValueStorage, P> Vs01<S, P> {
     }
 }
 
-impl<S: ValueStorage> Vs01<S, Exact> {
-    /// Validates values, panicking if they are empty or do not sum exactly to one.
-    pub fn new(values: S) -> Self {
+impl<T: UnitValue> Vs01<T, Exact> {
+    /// Materializes and validates a finite iterator, panicking if it is empty
+    /// or its exact binary-value sum is not one.
+    pub fn new<I>(values: I) -> Self
+    where
+        I: IntoIterator<Item = T>,
+    {
         Self::try_new(values).expect("values must be nonempty, in [0, 1], and sum exactly to one")
     }
 
-    /// Validates values using exact binary-rational summation.
-    pub fn try_new(values: S) -> Result<Self, Vs01Error> {
-        validate_elements(values.values())?;
+    /// Materializes and validates values using exact binary-rational summation.
+    pub fn try_new<I>(values: I) -> Result<Self, Vs01Error>
+    where
+        I: IntoIterator<Item = T>,
+    {
+        let values = materialize(values);
+        validate_elements(&values)?;
         let mut sum = ExactSum::new();
-        for value in values.values() {
+        for value in &values {
             sum.add(value.as_f64())
                 .ok_or(Vs01Error::AccumulatorOverflow)?;
         }
@@ -132,18 +98,25 @@ impl<S: ValueStorage> Vs01<S, Exact> {
     }
 }
 
-impl<S: ValueStorage> Vs01<S, Rounded> {
-    /// Validates values, panicking if they are empty, out of range, or do not
-    /// sum to one using left-to-right native-precision arithmetic.
-    pub fn new(values: S) -> Self {
+impl<T: UnitValue> Vs01<T, Rounded> {
+    /// Materializes and validates a finite iterator, panicking if it is empty,
+    /// out of range, or does not sum to one using native-precision arithmetic.
+    pub fn new<I>(values: I) -> Self
+    where
+        I: IntoIterator<Item = T>,
+    {
         Self::try_new(values)
             .expect("values must be nonempty, in [0, 1], and sum to one using rounded summation")
     }
 
-    /// Validates values using a left-to-right sum in the element's native precision.
-    pub fn try_new(values: S) -> Result<Self, Vs01Error> {
-        validate_elements(values.values())?;
-        let mut iter = values.values().iter().copied();
+    /// Validates values using a left-to-right sum in native precision.
+    pub fn try_new<I>(values: I) -> Result<Self, Vs01Error>
+    where
+        I: IntoIterator<Item = T>,
+    {
+        let values = materialize(values);
+        validate_elements(&values)?;
+        let mut iter = values.iter().copied();
         let mut sum = iter.next().ok_or(Vs01Error::Empty)?;
         for value in iter {
             sum = sum.add_native(value);
@@ -158,22 +131,29 @@ impl<S: ValueStorage> Vs01<S, Rounded> {
     }
 }
 
-impl<S: ValueStorage> Vs01<S, Approx> {
-    /// Validates values, panicking if they are empty, out of range, or outside
-    /// the supplied exact-sum tolerance.
-    pub fn new(values: S, tolerance: f64) -> Self {
+impl<T: UnitValue> Vs01<T, Approx> {
+    /// Materializes and validates a finite iterator, panicking if values do not
+    /// meet the supplied exact-sum tolerance.
+    pub fn new<I>(values: I, tolerance: f64) -> Self
+    where
+        I: IntoIterator<Item = T>,
+    {
         Self::try_new(values, tolerance)
             .expect("values must be nonempty, in [0, 1], and within the exact-sum tolerance")
     }
 
     /// Validates values against an exact-sum absolute tolerance.
-    pub fn try_new(values: S, tolerance: f64) -> Result<Self, Vs01Error> {
+    pub fn try_new<I>(values: I, tolerance: f64) -> Result<Self, Vs01Error>
+    where
+        I: IntoIterator<Item = T>,
+    {
         if !tolerance.is_finite() || tolerance < 0.0 {
             return Err(Vs01Error::InvalidTolerance);
         }
-        validate_elements(values.values())?;
+        let values = materialize(values);
+        validate_elements(&values)?;
         let mut sum = ExactSum::new();
-        for value in values.values() {
+        for value in &values {
             sum.add(value.as_f64())
                 .ok_or(Vs01Error::AccumulatorOverflow)?;
         }
@@ -188,6 +168,14 @@ impl<S: ValueStorage> Vs01<S, Approx> {
             policy: Approx { tolerance },
         })
     }
+}
+
+fn materialize<T, I>(values: I) -> Vec<T>
+where
+    T: UnitValue,
+    I: IntoIterator<Item = T>,
+{
+    values.into_iter().collect()
 }
 
 fn validate_elements<T: UnitValue>(values: &[T]) -> Result<(), Vs01Error> {

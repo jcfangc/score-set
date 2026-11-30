@@ -122,8 +122,17 @@ fn vs01_accepts_owned_and_read_only_borrowed_storage() {
     assert_eq!(owned.values(), &[0.25, 0.75]);
 
     let source = [0.25_f32, 0.75];
-    let borrowed = Vs01::<_, Exact>::new(&source[..]);
+    let borrowed = Vs01::<_, Exact>::new(source.iter().copied());
     assert_eq!(borrowed.values(), &source);
+}
+
+#[test]
+fn vs01_accepts_arbitrary_finite_iterators_and_owns_the_materialized_values() {
+    let values = (0..2).map(|index| if index == 0 { 0.25_f64 } else { 0.75 });
+    let set = Vs01::<f64, Exact>::try_new(values).unwrap();
+    assert_eq!(set.values(), &[0.25, 0.75]);
+    let owned = set.into_inner();
+    assert_eq!(owned, [0.25, 0.75]);
 }
 
 #[test]
@@ -193,7 +202,7 @@ fn exact_and_approx_policies_match_an_independent_unbounded_integer_oracle() {
         }
         let one = BigUnsigned::from_f64(1.0);
         assert_eq!(
-            Vs01::<_, Exact>::try_new(values.as_slice()).is_ok(),
+            Vs01::<_, Exact>::try_new(values.iter().copied()).is_ok(),
             exact_sum == one,
             "exact policy disagreement in generated case {case}"
         );
@@ -202,7 +211,7 @@ fn exact_and_approx_policies_match_an_independent_unbounded_integer_oracle() {
         for tolerance in tolerances {
             let within_tolerance = difference <= BigUnsigned::from_f64(tolerance);
             assert_eq!(
-                Vs01::<_, Approx>::try_new(values.as_slice(), tolerance).is_ok(),
+                Vs01::<_, Approx>::try_new(values.iter().copied(), tolerance).is_ok(),
                 within_tolerance,
                 "approx policy disagreement in generated case {case} with tolerance {tolerance}"
             );

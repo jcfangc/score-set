@@ -1,4 +1,4 @@
-use score_set::EvaluatorBuilder;
+use score_set::Evaluator;
 
 #[derive(Default)]
 struct Context {
@@ -7,16 +7,16 @@ struct Context {
 }
 
 fn main() {
-    let evaluator = EvaluatorBuilder::new_static()
-        .stage(|context: &mut Context| {
+    let evaluator = Evaluator::new_static((
+        |context: &mut Context| {
             context.scratch = context.input + 3;
             context.scratch
-        })
-        .stage(|context: &mut Context| {
+        },
+        |context: &mut Context| {
             context.scratch *= 2;
             context.scratch
-        })
-        .build();
+        },
+    ));
 
     let outputs = evaluator
         .iter(Context {

@@ -1,17 +1,15 @@
-use score_set::{ContextFamily, EvaluatorBuilder, Local};
+use score_set::{ContextFamily, EvaluatorBuilder};
 
 struct BorrowedText<'a> {
     text: &'a str,
 }
 
-struct TextInputs;
-
-impl ContextFamily for TextInputs {
+impl ContextFamily for BorrowedText<'static> {
     type Context<'a> = BorrowedText<'a>;
 }
 
 fn main() {
-    let evaluator = EvaluatorBuilder::new_dynamic::<Local, TextInputs, usize>()
+    let evaluator = EvaluatorBuilder::new_dynamic_local_family::<BorrowedText<'static>, usize>()
         .stage(|context: &mut BorrowedText<'_>| context.text.len())
         .build();
 

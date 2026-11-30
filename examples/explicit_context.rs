@@ -1,4 +1,4 @@
-use score_set::EvaluatorBuilder;
+use score_set::Evaluator;
 
 #[derive(Debug, PartialEq)]
 struct Context {
@@ -6,16 +6,16 @@ struct Context {
 }
 
 fn main() {
-    let evaluator = EvaluatorBuilder::new_static()
-        .stage(|context: &mut Context| {
+    let evaluator = Evaluator::new_static((
+        |context: &mut Context| {
             context.value += 1;
             context.value
-        })
-        .stage(|context: &mut Context| {
+        },
+        |context: &mut Context| {
             context.value *= 10;
             context.value
-        })
-        .build();
+        },
+    ));
 
     let mut evaluation = evaluator.iter(Context { value: 0 });
     assert_eq!(evaluation.next(), Some(1));
