@@ -1,19 +1,18 @@
 # Migrating from 3.x to 4.0
 
 Version 4 is a full API break. The crate no longer defines a score or partial
-score execution model. Move application semantics into stage functions and
-consume their outputs with standard Iterator operations.
+score execution model. Put application semantics into stage functions and
+consume outputs with standard Iterator operations.
 
 ## Replace partial evaluation
 
-Old code implemented `PartialEvalF32` or `PartialEvalF64` with fixed `partial`
-and `residual` methods. Build an ordered plan instead:
+Build a progressive plan with the `static_evaluator!` macro:
 
 ```rust
-let evaluator = Evaluator::new_static((
+let evaluator = static_evaluator!(
     |context: &mut Context| compute_initial(context),
     |context: &mut Context| compute_remaining(context),
-));
+);
 
 let mut evaluation = evaluator.iter(context);
 if let Some(initial) = evaluation.next() {
@@ -26,35 +25,29 @@ if let Some(initial) = evaluation.next() {
 let context = evaluation.into_context();
 ```
 
-The evaluator does not define `partial + residual`, and stage outputs do not
-control whether later stages run. A consumer may stop the iterator at any
-point.
+The evaluator does not define `partial + residual`; a consumer can stop at any
+point. Move shared intermediate data into Context.
 
 ## Replace score-set evaluation
 
 The old `EvalF32/F64`, `DynScoreSet32/64`, normalized evaluators, and weighted
-wrappers encoded output type and aggregation rules. Compose the corresponding
-measurements and math directly in one or more stage closures. If outputs should
-be summed, use `.sum()` or `.fold()` at the call site. If runtime configuration
-chooses heterogeneous stages, use `EvaluatorBuilder::new_dynamic_local::<C, O>()`
-or `EvaluatorBuilder::new_dynamic_shared::<C, O>()`. The shared constructor
-requires stages to be `Send + Sync`. For a dynamic evaluator reused across
-borrowed context lifetimes, implement `ContextFamily` for the Context type
-instantiated with `'static` and use `new_dynamic_local_family::<Family, O>()`
-or `new_dynamic_shared_family::<Family, O>()`. The `'static` type is only a
-compile-time family representative; actual contexts may borrow short-lived
-inputs. Static evaluators infer Context and Output at each `iter()` call.
+wrappers encoded output type and aggregation rules. Compose measurements and
+math directly in stage closures. If outputs should be summed, use `.sum()` or
+`.fold()` at the call site. For stages selected at runtime, use
+`EvaluatorBuilder::new_dynamic::<C, O>()`; all dynamic stages require
+`Send + Sync`. To reuse a dynamic plan across borrowed Context lifetimes,
+implement `ContextFamily` for a representative such as `Context<'static>` and
+use `new_dynamic_family::<Family, O>()`. The representative is compile-time
+type information; actual inputs may borrow short-lived data.
 
 ## Replace witnessed normalized values
 
 Use `V01::try_new(value)` for fallible validation or `V01::new(value)` for
-validation with panic on failure. The value is preserved exactly; neither
-constructor clamps or normalizes it.
+validation with panic on failure. The input is converted to `f64`; that
+converted value is preserved without clamping or normalization.
 
-Use `Vs01::<T, Exact>::new(values)` for an exact binary-value sum of one,
-`Vs01::<T, Rounded>::new(values)` or `try_new` for native left-to-right
-floating-point sum semantics, or `Vs01::<T, Approx>::new(values, tolerance)` or
-`try_new` for an explicit absolute tolerance. `values` can be any finite
-`IntoIterator<Item = T>`; borrowed slices can be passed as
-`slice.iter().copied()`. The values are materialized into private Vec storage.
-Select the policy based on the application's mathematical contract.
+Use `Vs01::new(values, tolerance)` or `try_new` for a nonempty sequence of
+values that convert to `f64`, each lie in `[0, 1]`, and whose ordinary
+left-to-right `f64` sum is within the explicit absolute tolerance of one.
+Inputs are materialized into private `Vec<f64>` storage. No exact rational sum
+or native `f32` sum is promised.

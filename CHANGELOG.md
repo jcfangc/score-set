@@ -4,35 +4,35 @@
 
 ### Breaking changes
 
-- Replaced `PartialEvalF32/F64` with tuple-constructed `Evaluator` plans,
-  runtime `EvaluatorBuilder` constructors, and lazy `Evaluation` iterators.
-- Removed `EvalF32/F64`, `Measure`, `Map01F32/F64`, `NormalizedEval32/64`,
-  `Weighted32/64`, `DynScoreSet32/64`, and the `metric32/64` and `weight32/64`
-  helpers. These APIs coupled execution to fixed numeric scoring semantics.
-- Replaced `Witnessed<T, V01>` with validated `V01<T>` values.
-- Added `Vs01<T, P>` for explicitly validated collection sum invariants.
-- Removed the `witnessed` dependency.
-- Raised the crate version to 4.0.0.
+- Added `static_evaluator!` for on-demand generation of heterogeneous static
+  stage storage, with no fixed stage-count ceiling.
+- Unified dynamic construction under `new_dynamic` and `new_dynamic_family`;
+  all dynamic stages now require `Send + Sync`.
+- Removed Local/Shared-specific builders and dynamic mode types.
+- Replaced generic `V01<T>` with transparent `V01(f64)` and generic
+  `Vs01<T, P>` policies with `Vs01 { values: Vec<f64>, tolerance: f64 }`.
+- Removed `UnitValue`, `Exact`, `Rounded`, `Approx`, the exact integer sum
+  accumulator, and policy accessors. `Vs01` now uses explicit-tolerance,
+  left-to-right ordinary `f64` summation.
+- Removed `PartialEvalF32/F64`, `EvalF32/F64`, `Measure`, map, weighted,
+  normalized evaluator, and dynamic score-set APIs.
+- Added the `score-set-macros` procedural macro crate. The main crate remains
+  `no_std + alloc`; macro parsing dependencies are compile-time dependencies.
 
 ### Migration
 
-Replace a two-stage partial evaluator with a statically typed closure tuple:
-
 ```rust
-let evaluator = Evaluator::new_static((
+let evaluator = static_evaluator!(
     |context: &mut Context| first_stage(context),
     |context: &mut Context| second_stage(context),
-));
+);
 
-for output in evaluator.iter(context) {
-    consume(output);
-}
+let dynamic = EvaluatorBuilder::new_dynamic::<Context, Output>()
+    .stage(first_stage)
+    .stage(second_stage)
+    .build();
 ```
 
-Move any shared intermediate data into `Context`. The evaluator does not add
-stage outputs together; use `fold`, `sum`, or a caller-defined reducer when
-aggregation is part of the application contract.
-
-Replace witnessed range values with `V01::try_new(value)` or
-`V01::new(value)`. Replace normalized weight collections with `Vs01` and choose
-`Exact`, `Rounded`, or `Approx` explicitly.
+Use `V01::try_new(value)` and `Vs01::try_new(values, tolerance)`. See
+[MIGRATION.md](MIGRATION.md) for the full migration guide and changed numeric
+contract.

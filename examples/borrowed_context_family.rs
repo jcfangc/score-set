@@ -9,7 +9,7 @@ impl ContextFamily for BorrowedText<'static> {
 }
 
 fn main() {
-    let evaluator = EvaluatorBuilder::new_dynamic_local_family::<BorrowedText<'static>, usize>()
+    let evaluator = EvaluatorBuilder::new_dynamic_family::<BorrowedText<'static>, usize>()
         .stage(|context: &mut BorrowedText<'_>| context.text.len())
         .build();
 

@@ -1,100 +1,85 @@
 # Design Rationale
 
-`score-set` separates the execution of calculations from the meaning assigned
-to their outputs.
+`score-set` keeps progressive execution separate from the meaning of stage
+outputs.
 
 ## Progressive evaluation
 
-An evaluator is an ordered plan of functions with a shared context and output
-type:
+An evaluator stores an ordered plan of `Fn(&mut Context) -> Output` stages.
+`Evaluator::iter(context)` creates an `Evaluation` that borrows shared stage
+storage, owns its Context, and stores one stage index. The iterator is lazy,
+fused, exact-sized, and constant-sized independently of the stage count.
 
-```text
-Stage: Fn(&mut Context) -> Output
-Evaluator: [Stage₀, Stage₁, ..., Stageₙ₋₁]
-```
+`static_evaluator!` generates a local generic storage type and an indexed
+integer `match`. This avoids a fixed tuple implementation table while keeping
+heterogeneous closure types, static dispatch, and deferred Context/Output
+constraints. Stage expressions are bound once. The hidden `StageStorage`
+contract is public only because generated code in downstream crates must
+implement it; it is not intended as an extension point.
 
-`Evaluator` stores the plan. `Evaluator::iter(context)` creates an
-`Evaluation` that borrows the shared plan, owns the context, and stores one
-stage index. Its framework state is constant-sized, independent of stage count.
-Each call to `next` executes one stage. The iterator is lazy, fused, and
-exact-sized.
+Dynamic plans store `Vec<Box<dyn Fn(&mut C) -> O + Send + Sync>>`. The vector
+and boxed closures are constructed as stages are added. Evaluation setup and
+stage advancement allocate nothing. A small family storage wrapper remains
+because its GAT family type cannot be represented by an ordinary concrete
+Context stage object without preserving the family type in the storage.
 
-The evaluator does not aggregate outputs, treat `None` or `Err` as control
-signals, or infer any mathematical properties. A consumer can pause between
-stages, inspect or modify context, and use the standard Iterator methods to
-reduce outputs. Dropping an evaluation leaves remaining stages unexecuted.
-
-Static evaluators are constructed directly from heterogeneous closure tuples
-with `Evaluator::new_static((stage_a, stage_b))`. Dynamic evaluators use four
-runtime builder constructors: local or shared stages, each for either one
-concrete Context type or an explicitly implemented `ContextFamily`. Ordinary
-Contexts need no family adapter. Static storage keeps concrete closures in a
-tuple and dispatches through a generated integer `match`. Dynamic storage erases
-heterogeneous closure types during construction. Both share the same
-`Evaluation` iterator and index protocol. Dynamic stage storage owns one erased
-closure allocation per stage; evaluation setup and advancement allocate
-nothing. Static tuple implementations currently support at most 64 stages.
-
-In the recorded release run, tuple+match 16/32/64-stage full consumption took
-26.83/54.95/104.57 ns per evaluation, and each `Evaluation` was 24 bytes.
-Initialization and one-step timings stayed around 3.2 and 3.4 ns. The
-function-pointer-table prototype measured 47.55/92.20/183.18 ns, and a balanced
-type-level tree of function-pointer leaves measured 72.66/164.15/360.88 ns.
-The table and tree prototypes each used a 24-byte evaluation but add an indirect
-call; the balanced tree also adds logarithmic routing. These are prototype
-measurements, not guarantees; tuple+match is the current production choice
-based on these results. The release assembly contains compiler-generated
-`.LJTI` jump tables for the static integer match and indirect calls in the
-function-pointer and dynamic prototypes. The benchmark harness includes all
-three prototypes, so its executable size is not representative of the library
-alone.
-
-`scripts/bench-v3.1.sh` extracts the actual `v3.1.0` tag and builds it beside
-the current crate in one temporary Cargo harness. Both versions use f64,
-compute the same two-stage result, use the same black-box placement, and share
-warmup and sampling. It also measures direct calls and a handwritten progressive
-state machine. The current run measured 2.27 ns direct, 4.78 ns handwritten
-progressive, 4.63 ns for 3.1 `PartialEvalF64`, and 3.45/7.35 ns for 4.0
-static/dynamic full execution. First-stage-only consumption measured 3.66 ns
-for 3.1 partial and 3.06/3.89 ns for 4.0 static/dynamic. Runtime stop after a
-selected stage measured 3.11 ns for 3.1 and 3.41/5.59 ns for 4.0
-static/dynamic. Results are medians from a local run and will vary by machine
-and load.
+Ordinary dynamic evaluators take concrete Context and Output types. Dynamic
+stages require `Send + Sync`, but Context and Output do not receive those bounds.
+`ContextFamily` is only needed for a dynamic evaluator reused across distinct
+input lifetimes. Static plans defer `StageStorage<C, O>` bounds until `iter()`
+and can be reused with non-overlapping borrowed Context values.
 
 ## Checked numeric invariants
 
-`V01<T>` represents a single finite `f32` or `f64` value in `[0, 1]`.
-`Vs01<T, P>` accepts any finite `IntoIterator<Item = T>`, materializes its
-values in a private `Vec<T>`, then validates a nonempty collection whose
-elements satisfy the same range and whose sum satisfies one explicit policy:
+`V01` is a transparent `f64` wrapper. Its constructors validate that the value
+is finite and in `[0, 1]`, without modifying it.
 
-* `Exact` accumulates the exact binary rational values in a fixed-width integer
-  accumulator.
-* `Rounded` performs a left-to-right sum in native precision.
-* `Approx` compares the exact sum with one using an explicit absolute tolerance.
+`Vs01` accepts any iterator whose items convert to `f64`, then converts,
+validates, sums left-to-right with ordinary `f64` addition, and materializes
+the validated values in `Vec<f64>`. The sum must be within the caller-provided
+finite nonnegative absolute tolerance of one. A zero tolerance means the
+computed floating-point sum itself must equal one; no exact real-number sum is
+promised. One-pass materialization keeps validation and conversion in a single
+traversal, though it does not promise reuse of an input Vec allocation.
 
-Construction validates without changing values. Private fields and read-only
-access preserve these invariants for the lifetime of each wrapper.
+The numerical wrappers keep their fields private and expose only immutable
+access, so their guarantees remain valid through the object's lifetime.
 
-Because `Vs01` now accepts general finite iterators, construction must
-materialize values before validation. On the included 8-element array
-benchmark, the current run measured 93.64 ns for Exact, 45.12 ns for Rounded,
-and 136.42 ns for Approx. The prior storage-generic implementation measured
-76.91/27.82/108.76 ns on the same harness. The difference is the Vec
-materialization and allocation required for array inputs; collecting an owned
-Vec iterator can reuse its allocation. The public type no longer exposes the
-storage representation, leaving room for a future inlined Vec substitute if
-measurements justify one.
+## Measurements
 
-Static plans defer their `StageStorage<C, O>` constraints until `iter()` and can
-therefore be reused across distinct borrow lifetimes. Ordinary dynamic plans
-accept a concrete Context type directly and erase stages as either
-`dyn Fn(&mut C) -> O` or `dyn Fn(&mut C) -> O + Send + Sync`. When cross-lifetime
-Context reuse is needed, users implement `ContextFamily` on a representative
-such as `Context<'static>` and select a family constructor. The representative
-is compile-time type information; actual Context values can contain short-lived
-borrows. No `Owned`, `Local`, `Shared`, or `DynamicMode` marker participates in
-the API.
+Release measurements were taken on the same machine with the same evaluator
+benchmark harness at `ecc60d5` and after this refactor. Medians (ns/evaluation)
+were:
+
+| Static stages | `ecc60d5` full | Macro generated full | Evaluation size |
+| ---: | ---: | ---: | ---: |
+| 16 | 27.54 | 26.80 | 24 B |
+| 32 | 54.96 | 54.96 | 24 B |
+| 64 | 101.17 | 97.90 | 24 B |
+
+The small differences are within measurement noise between local runs; the
+generated match keeps the constant-size evaluation and linear full-consumption
+profile. The current 64-stage runtime-stop measurement was 33.43 ns, while the
+dynamic 64-stage full path was 192.53 ns. The 4.0 two-stage benchmark against
+the real 3.1.0 tag measured 3.13 ns static and 6.93 ns dynamic for full
+consumption, versus 4.33 ns for 3.1.0 `PartialEvalF64`. A runtime one-stage
+stop measured 3.01 ns for static and 5.54 ns dynamic, versus 3.01 ns for 3.1.0.
+These local medians are not performance guarantees.
+
+The benchmark executable built from `ecc60d5` and the macro version were both
+604,048 and 604,096 bytes respectively (a 48-byte difference). This is the full
+benchmark harness binary and does not isolate library code size. A clean,
+controlled compile-time comparison was not collected. Main-crate Rust source
+decreased from 817 to 420 lines; including the new 80-line macro crate, the
+total is 500 lines. The 8-element Vs01 release benchmark measured about 113 ns for
+the fused array path, 124 ns for a Vec input, and 39 ns for a collect-then-
+validate comparison. The latter comparison uses an array and ordinary Vec
+collection, not Vs01's required conversion from arbitrary `Into<f64>` items.
+The Vec input path currently
+materializes into a new Vec because arbitrary iterator items are converted to
+`f64` while consumed; allocation reuse is not promised. SmallVec was not added:
+these measurements do not establish enough benefit to justify a storage
+dependency.
 
 ## Boundaries
 

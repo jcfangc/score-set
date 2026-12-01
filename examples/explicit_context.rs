@@ -1,4 +1,4 @@
-use score_set::Evaluator;
+use score_set::static_evaluator;
 
 #[derive(Debug, PartialEq)]
 struct Context {
@@ -6,7 +6,7 @@ struct Context {
 }
 
 fn main() {
-    let evaluator = Evaluator::new_static((
+    let evaluator = static_evaluator!((
         |context: &mut Context| {
             context.value += 1;
             context.value

@@ -1,7 +1,7 @@
-use score_set::{Approx, Exact, Rounded, V01, Vs01};
+use score_set::{V01, Vs01};
 use std::{hint::black_box, time::Instant};
 
-const ITERATIONS: usize = 1_000_000;
+const ITERATIONS: usize = 300_000;
 const SAMPLES: usize = 5;
 
 fn report(name: &str, mut validate: impl FnMut()) {
@@ -18,7 +18,7 @@ fn report(name: &str, mut validate: impl FnMut()) {
     }
     samples.sort_unstable();
     println!(
-        "{name:20} {:>8.2} ns/check median",
+        "{name:24} {:>8.2} ns/check median",
         samples[SAMPLES / 2].as_nanos() as f64 / ITERATIONS as f64
     );
 }
@@ -28,13 +28,22 @@ fn main() {
     report("V01 f64", || {
         black_box(V01::try_new(black_box(0.5_f64)).unwrap());
     });
-    report("Vs01 exact", || {
-        black_box(Vs01::<_, Exact>::try_new(black_box(values)).unwrap());
+    report("Vs01 fused array", || {
+        black_box(Vs01::try_new(black_box(values), 1e-12).unwrap());
     });
-    report("Vs01 rounded", || {
-        black_box(Vs01::<_, Rounded>::try_new(black_box(values)).unwrap());
+    report("Vs01 Vec input", || {
+        let input = Vec::from(black_box(values));
+        black_box(Vs01::try_new(input, 1e-12).unwrap());
     });
-    report("Vs01 approx", || {
-        black_box(Vs01::<_, Approx>::try_new(black_box(values), 1e-12).unwrap());
+    report("collect then validate", || {
+        let materialized: Vec<f64> = black_box(values).into_iter().collect();
+        let mut sum = 0.0_f64;
+        let valid = !materialized.is_empty()
+            && materialized.iter().copied().all(|value| {
+                let in_range = V01::try_new(value).is_ok();
+                sum += value;
+                in_range
+            });
+        black_box((materialized, valid && (sum - 1.0).abs() <= 1e-12));
     });
 }

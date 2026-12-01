@@ -1,5 +1,5 @@
 use core::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use score_set::{Evaluator, EvaluatorBuilder};
+use score_set::{EvaluatorBuilder, static_evaluator};
 use std::alloc::{GlobalAlloc, Layout, System};
 
 struct CountingAllocator;
@@ -37,7 +37,7 @@ static ALLOCATOR: CountingAllocator = CountingAllocator;
 
 #[test]
 fn creating_and_advancing_evaluations_does_not_allocate() {
-    let static_plan = Evaluator::new_static((
+    let static_plan = static_evaluator!((
         |context: &mut usize| {
             *context += 1;
             *context
@@ -47,7 +47,7 @@ fn creating_and_advancing_evaluations_does_not_allocate() {
             *context
         },
     ));
-    let dynamic_plan = EvaluatorBuilder::new_dynamic_local::<usize, usize>()
+    let dynamic_plan = EvaluatorBuilder::new_dynamic::<usize, usize>()
         .stage(|context: &mut usize| {
             *context += 1;
             *context
@@ -57,7 +57,7 @@ fn creating_and_advancing_evaluations_does_not_allocate() {
             *context
         })
         .build();
-    let buffer_plan = Evaluator::new_static((
+    let buffer_plan = static_evaluator!((
         |context: &mut ReusableContext| {
             context.scratch.clear();
             context.scratch.extend_from_slice(&context.input);
@@ -77,7 +77,7 @@ fn creating_and_advancing_evaluations_does_not_allocate() {
 
     ALLOCATIONS.store(0, Ordering::SeqCst);
     TRACKING.store(true, Ordering::SeqCst);
-    let built_static_plan = Evaluator::new_static((
+    let built_static_plan = static_evaluator!((
         |context: &mut usize| {
             *context += 1;
             *context
