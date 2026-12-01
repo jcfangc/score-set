@@ -1,5 +1,5 @@
 use core::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use score_set::{EvaluatorBuilder, static_evaluator};
+use score_set::{EvaluatorBuilder, Vs01, static_evaluator};
 use std::alloc::{GlobalAlloc, Layout, System};
 
 struct CountingAllocator;
@@ -102,4 +102,27 @@ fn creating_and_advancing_evaluations_does_not_allocate() {
     assert_eq!(buffer_outputs, [32, 64]);
     assert_eq!(buffer_context.scratch.capacity(), 32);
     assert_eq!(ALLOCATIONS.load(Ordering::SeqCst), 0);
+
+    ALLOCATIONS.store(0, Ordering::SeqCst);
+    TRACKING.store(true, Ordering::SeqCst);
+    let array = Vs01::try_new([0.25_f64, 0.75], 0.0).unwrap();
+    TRACKING.store(false, Ordering::SeqCst);
+    assert_eq!(array.values(), [0.25, 0.75]);
+    assert_eq!(ALLOCATIONS.load(Ordering::SeqCst), 1);
+
+    let input = vec![0.25_f64, 0.75];
+    ALLOCATIONS.store(0, Ordering::SeqCst);
+    TRACKING.store(true, Ordering::SeqCst);
+    let owned_vec = Vs01::try_new(input, 0.0).unwrap();
+    TRACKING.store(false, Ordering::SeqCst);
+    assert_eq!(owned_vec.values(), [0.25, 0.75]);
+    assert_eq!(ALLOCATIONS.load(Ordering::SeqCst), 1);
+
+    ALLOCATIONS.store(0, Ordering::SeqCst);
+    TRACKING.store(true, Ordering::SeqCst);
+    let lazy = (0..4).map(|_| 0.25_f64);
+    let lazy_set = Vs01::try_new(lazy, 0.0).unwrap();
+    TRACKING.store(false, Ordering::SeqCst);
+    assert_eq!(lazy_set.values(), [0.25, 0.25, 0.25, 0.25]);
+    assert_eq!(ALLOCATIONS.load(Ordering::SeqCst), 1);
 }

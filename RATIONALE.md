@@ -71,15 +71,24 @@ The benchmark executable built from `ecc60d5` and the macro version were both
 benchmark harness binary and does not isolate library code size. A clean,
 controlled compile-time comparison was not collected. Main-crate Rust source
 decreased from 817 to 420 lines; including the new 80-line macro crate, the
-total is 500 lines. The 8-element Vs01 release benchmark measured about 113 ns for
-the fused array path, 124 ns for a Vec input, and 39 ns for a collect-then-
-validate comparison. The latter comparison uses an array and ordinary Vec
-collection, not Vs01's required conversion from arbitrary `Into<f64>` items.
-The Vec input path currently
-materializes into a new Vec because arbitrary iterator items are converted to
-`f64` while consumed; allocation reuse is not promised. SmallVec was not added:
-these measurements do not establish enough benefit to justify a storage
-dependency.
+total is 500 lines. The 8-element Vs01 validation benchmark before and after
+reserving the iterator's `size_hint().0` lower bound measured:
+
+| Input path | Before | After |
+| --- | ---: | ---: |
+| Fused array | 113.46 ns | 38.57 ns |
+| Owned Vec | 123.60 ns | 55.90 ns |
+| Collect then validate comparison | 38.52 ns | 46.89 ns |
+
+The collect-then-validate row uses an array and ordinary Vec collection; it is
+not Vs01's conversion path for arbitrary `Into<f64>` items. The timing includes
+normal local benchmark variation. Allocation tests verify that arrays, owned
+Vecs, and a lazy exact-size map iterator each require one allocation for the
+materialized result; the previous Vec implementation could grow repeatedly.
+An owned Vec input still materializes into a new Vec because arbitrary iterator
+items are converted to `f64`; allocation reuse is not promised. SmallVec was
+not added because the capacity hint removes the measured growth overhead
+without another storage dependency.
 
 ## Boundaries
 

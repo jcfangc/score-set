@@ -43,9 +43,10 @@ impl Vs01 {
             return Err(Vs01Error::InvalidTolerance);
         }
 
-        let mut materialized = Vec::new();
+        let iter = values.into_iter();
+        let mut materialized = Vec::with_capacity(iter.size_hint().0);
         let mut sum = 0.0_f64;
-        for item in values {
+        for item in iter {
             let value = item.into();
             if !V01::try_new(value).is_ok() {
                 return Err(Vs01Error::ElementOutOfRange);
