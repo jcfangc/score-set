@@ -44,7 +44,7 @@ impl Vs01 {
         }
 
         let iter = values.into_iter();
-        let mut materialized = Vec::with_capacity(iter.size_hint().0);
+        let mut materialized = Vec::with_capacity(iter.size_hint().0.min(64));
         let mut sum = 0.0_f64;
         for item in iter {
             let value = item.into();

@@ -76,15 +76,17 @@ reserving the iterator's `size_hint().0` lower bound measured:
 
 | Input path | Before | After |
 | --- | ---: | ---: |
-| Fused array | 113.46 ns | 38.57 ns |
-| Owned Vec | 123.60 ns | 55.90 ns |
-| Collect then validate comparison | 38.52 ns | 46.89 ns |
+| Fused array | 113.46 ns | 36.19 ns |
+| Owned Vec | 123.60 ns | 56.97 ns |
+| Collect then validate comparison | 38.52 ns | 42.22 ns |
 
 The collect-then-validate row uses an array and ordinary Vec collection; it is
 not Vs01's conversion path for arbitrary `Into<f64>` items. The timing includes
-normal local benchmark variation. Allocation tests verify that arrays, owned
-Vecs, and a lazy exact-size map iterator each require one allocation for the
-materialized result; the previous Vec implementation could grow repeatedly.
+normal local benchmark variation. The initial reservation uses the iterator's
+lower size hint capped at 64 elements; this caps only the first allocation, not
+the collection length. Allocation tests verify that arrays, owned Vecs, and a
+lazy exact-size map iterator each require one allocation for the materialized
+result; the previous Vec implementation could grow repeatedly.
 An owned Vec input still materializes into a new Vec because arbitrary iterator
 items are converted to `f64`; allocation reuse is not promised. SmallVec was
 not added because the capacity hint removes the measured growth overhead

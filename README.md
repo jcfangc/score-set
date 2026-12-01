@@ -92,5 +92,8 @@ Version 4 is a breaking redesign. The old `Measure`, weighted evaluator,
 dynamic score-set, and `PartialEvalF32/F64` execution APIs were removed. See
 [CHANGELOG.md](CHANGELOG.md) and [MIGRATION.md](MIGRATION.md).
 
+For maintainers, [RELEASING.md](RELEASING.md) documents the publication order
+for the macro and main crates.
+
 The evaluator does not interpret outputs or impose scoring, monotonicity,
 normalization, search, pruning, or scheduling semantics.

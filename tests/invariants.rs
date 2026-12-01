@@ -105,3 +105,17 @@ fn vs01_uses_left_to_right_f64_sum_and_never_exposes_mutation() {
         assert!(set.values().iter().all(|value| (0.0..=1.0).contains(value)));
     }
 }
+
+#[test]
+fn vs01_caps_initial_reservation_without_limiting_collection_length() {
+    let oversized_hint = std::iter::repeat_n(-1.0_f64, usize::MAX);
+    assert!(matches!(
+        Vs01::try_new(oversized_hint, 0.0),
+        Err(Vs01Error::ElementOutOfRange)
+    ));
+
+    let high_dimension = std::iter::repeat_n(1.0_f64 / 128.0, 128);
+    let set = Vs01::try_new(high_dimension, 0.0).unwrap();
+    assert_eq!(set.len(), 128);
+    assert_eq!(set.values().iter().sum::<f64>(), 1.0);
+}
