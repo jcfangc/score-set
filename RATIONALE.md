@@ -14,9 +14,10 @@ fused, exact-sized, and constant-sized independently of the stage count.
 integer `match`. This avoids a fixed tuple implementation table while keeping
 heterogeneous closure types, static dispatch, and deferred Context/Output
 constraints. Stage expressions are bound once. The hidden `StageStorage`
-contract and `from_static` constructor are exposed under `__private` only
-because generated code in downstream crates needs them. They are not intended
-as user extension points; `static_evaluator!` is the supported static entry.
+contract, `from_static` constructor, and proc-macro re-export live under
+`__macro_support` because generated code runs in downstream crates. This module
+is public for macro expansion, but is not a stable user API or extension point;
+`static_evaluator!` is the supported static entry.
 
 Dynamic plans store `Vec<Box<dyn Fn(&mut C) -> O + Send + Sync>>`. The vector
 and boxed closures are constructed as stages are added directly to `Evaluator`.

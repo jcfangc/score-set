@@ -32,7 +32,7 @@ pub fn static_evaluator(input: TokenStream) -> TokenStream {
     }
     let count = stages.len();
     if count == 0 {
-        return quote!(#root::__private::from_static(())).into();
+        return quote!(#root::__macro_support::from_static(())).into();
     }
 
     let stage_types: Vec<_> = (0..count)
@@ -51,7 +51,7 @@ pub fn static_evaluator(input: TokenStream) -> TokenStream {
 
     quote!({
         struct __ScoreSetStaticStages<#(#generics),*>( ( #(#generics,)* ) );
-        impl<__Context, __Output, #(#generics),*> #root::__private::StageStorage<__Context, __Output>
+        impl<__Context, __Output, #(#generics),*> #root::__macro_support::StageStorage<__Context, __Output>
             for __ScoreSetStaticStages<#(#generics),*>
         where
             #(#generics: Fn(&mut __Context) -> __Output,)*
@@ -67,7 +67,7 @@ pub fn static_evaluator(input: TokenStream) -> TokenStream {
             }
         }
         let (#(#stage_values,)*) = (#(#stage_exprs,)*);
-        #root::__private::from_static(__ScoreSetStaticStages((#(#tuple_values,)*)))
+        #root::__macro_support::from_static(__ScoreSetStaticStages((#(#tuple_values,)*)))
     }).into()
 }
 

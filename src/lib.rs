@@ -13,7 +13,8 @@ pub use v01::{V01, V01Error};
 pub use vs01::{Vs01, Vs01Error};
 
 #[doc(hidden)]
-pub mod __private {
+/// Implementation details for macro expansion; not a stable user API.
+pub mod __macro_support {
     pub use crate::evaluator::{StageStorage, from_static};
     pub use score_set_macros::static_evaluator;
 }
@@ -38,9 +39,9 @@ pub mod __private {
 #[macro_export]
 macro_rules! static_evaluator {
     (($($stage:expr),* $(,)?)) => {
-        $crate::__private::static_evaluator!($crate; $($stage),*)
+        $crate::__macro_support::static_evaluator!($crate; $($stage),*)
     };
     ($($stage:expr),* $(,)?) => {
-        $crate::__private::static_evaluator!($crate; $($stage),*)
+        $crate::__macro_support::static_evaluator!($crate; $($stage),*)
     };
 }
