@@ -17,6 +17,20 @@ pub enum Vs01Error {
 
 /// A validated, materialized nonempty sequence in `[0, 1]` whose ordinary
 /// left-to-right `f64` sum is within `tolerance` of one.
+///
+/// The stored values are immutable through the public API:
+///
+/// ```compile_fail
+/// use score_set::Vs01;
+/// let mut values = Vs01::new([0.25, 0.75], 0.0);
+/// values.values[0] = 1.0;
+/// ```
+///
+/// ```compile_fail
+/// use score_set::Vs01;
+/// let mut values = Vs01::new([0.25, 0.75], 0.0);
+/// values.values_mut()[0] = 1.0;
+/// ```
 pub struct Vs01 {
     values: Vec<f64>,
     tolerance: f64,

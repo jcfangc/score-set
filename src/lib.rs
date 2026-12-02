@@ -36,6 +36,15 @@ pub mod __macro_support {
 /// let plan = static_evaluator!(|_: &mut ()| 1_usize, |_: &mut ()| String::new());
 /// let _ = plan.iter(()).next();
 /// ```
+///
+/// Stage outputs cannot borrow the temporary mutable Context borrow:
+///
+/// ```compile_fail
+/// use score_set::static_evaluator;
+/// let plan = static_evaluator!(|context: &mut String| context.as_str());
+/// let escaped = plan.iter(String::from("temporary context")).next().unwrap();
+/// println!("{escaped}");
+/// ```
 #[macro_export]
 macro_rules! static_evaluator {
     (($($stage:expr),* $(,)?)) => {

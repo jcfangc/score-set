@@ -73,6 +73,7 @@ fn creating_and_advancing_evaluations_does_not_allocate() {
         input: [1; 32],
         scratch: Vec::with_capacity(32),
     };
+    let small_weights = [0.125_f64; 8];
 
     ALLOCATIONS.store(0, Ordering::SeqCst);
     TRACKING.store(true, Ordering::SeqCst);
@@ -89,39 +90,50 @@ fn creating_and_advancing_evaluations_does_not_allocate() {
     let built_static_sum = built_static_plan.iter(0).sum::<usize>();
     let static_sum = static_plan.iter(0).sum::<usize>();
     let dynamic_sum = dynamic_plan.iter(0).sum::<usize>();
+    let mut static_early = static_plan.iter(0);
+    assert_eq!(static_early.next(), Some(1));
+    let mut dynamic_early = dynamic_plan.iter(0);
+    assert_eq!(dynamic_early.next(), Some(1));
     let mut buffer_evaluation = buffer_plan.iter(buffer_context);
     let buffer_outputs = [
         buffer_evaluation.next().unwrap(),
         buffer_evaluation.next().unwrap(),
     ];
     let buffer_context = buffer_evaluation.into_context();
+    let mut reused_evaluation = buffer_plan.iter(buffer_context);
+    let reused_outputs = [
+        reused_evaluation.next().unwrap(),
+        reused_evaluation.next().unwrap(),
+    ];
+    let reused_context = reused_evaluation.into_context();
     TRACKING.store(false, Ordering::SeqCst);
 
     assert_eq!((built_static_sum, static_sum, dynamic_sum), (3, 3, 3));
     assert_eq!(buffer_outputs, [32, 64]);
-    assert_eq!(buffer_context.scratch.capacity(), 32);
+    assert_eq!(reused_outputs, [32, 64]);
+    assert_eq!(reused_context.scratch.capacity(), 32);
     assert_eq!(ALLOCATIONS.load(Ordering::SeqCst), 0);
 
     ALLOCATIONS.store(0, Ordering::SeqCst);
     TRACKING.store(true, Ordering::SeqCst);
-    let array = Vs01::try_new([0.25_f64, 0.75], 0.0).unwrap();
+    let array = Vs01::try_new(small_weights, 0.0).unwrap();
     TRACKING.store(false, Ordering::SeqCst);
-    assert_eq!(array.values(), [0.25, 0.75]);
+    assert_eq!(array.values(), small_weights);
     assert_eq!(ALLOCATIONS.load(Ordering::SeqCst), 1);
 
-    let input = vec![0.25_f64, 0.75];
+    let input = vec![0.125_f64; 8];
     ALLOCATIONS.store(0, Ordering::SeqCst);
     TRACKING.store(true, Ordering::SeqCst);
     let owned_vec = Vs01::try_new(input, 0.0).unwrap();
     TRACKING.store(false, Ordering::SeqCst);
-    assert_eq!(owned_vec.values(), [0.25, 0.75]);
+    assert_eq!(owned_vec.values(), small_weights);
     assert_eq!(ALLOCATIONS.load(Ordering::SeqCst), 1);
 
     ALLOCATIONS.store(0, Ordering::SeqCst);
     TRACKING.store(true, Ordering::SeqCst);
-    let lazy = (0..4).map(|_| 0.25_f64);
+    let lazy = (0..8).map(|_| 0.125_f64);
     let lazy_set = Vs01::try_new(lazy, 0.0).unwrap();
     TRACKING.store(false, Ordering::SeqCst);
-    assert_eq!(lazy_set.values(), [0.25, 0.25, 0.25, 0.25]);
+    assert_eq!(lazy_set.values(), small_weights);
     assert_eq!(ALLOCATIONS.load(Ordering::SeqCst), 1);
 }

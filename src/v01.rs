@@ -3,6 +3,19 @@
 pub struct V01Error;
 
 /// A value validated to lie in `[0, 1]`.
+///
+/// The field cannot be initialized or modified directly:
+///
+/// ```compile_fail
+/// use score_set::V01;
+/// let _invalid = V01(2.0);
+/// ```
+///
+/// ```compile_fail
+/// use score_set::V01;
+/// let mut value = V01::new(0.5);
+/// value.0 = 2.0;
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, PartialOrd)]
 #[repr(transparent)]
 pub struct V01(f64);
