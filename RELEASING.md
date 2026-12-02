@@ -1,8 +1,9 @@
 # Release order
 
 `score-set` depends on the separate `score-set-macros` package from crates.io.
-Publish the macro crate first, then publish the main crate so the dependency is
-available when crates.io validates `score-set`:
+Both packages inherit the shared workspace version. Publish that matching macro
+version first, then publish the main crate so the dependency is available when
+crates.io validates `score-set`:
 
 1. Run formatting, checks, tests, doctests, and package verification for both
    workspace packages.
