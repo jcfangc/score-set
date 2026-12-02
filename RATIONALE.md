@@ -18,16 +18,19 @@ contract is public only because generated code in downstream crates must
 implement it; it is not intended as an extension point.
 
 Dynamic plans store `Vec<Box<dyn Fn(&mut C) -> O + Send + Sync>>`. The vector
-and boxed closures are constructed as stages are added. Evaluation setup and
-stage advancement allocate nothing. A small family storage wrapper remains
-because its GAT family type cannot be represented by an ordinary concrete
-Context stage object without preserving the family type in the storage.
+and boxed closures are constructed as stages are added directly to `Evaluator`.
+There is no separate builder or build transition. Rust borrowing prevents
+adding stages while an `Evaluation` borrows the plan; after that evaluation is
+dropped, the caller can consume the evaluator to append more stages. Evaluation
+setup and stage advancement allocate nothing.
 
 Ordinary dynamic evaluators take concrete Context and Output types. Dynamic
 stages require `Send + Sync`, but Context and Output do not receive those bounds.
-`ContextFamily` is only needed for a dynamic evaluator reused across distinct
-input lifetimes. Static plans defer `StageStorage<C, O>` bounds until `iter()`
-and can be reused with non-overlapping borrowed Context values.
+Dynamic plans retain one concrete Context type and borrow lifetime. Callers that
+need a plan reused across distinct input lifetimes can choose owned data or a
+static plan; the dynamic API no longer carries a type-family protocol. Static
+plans defer `StageStorage<C, O>` bounds until `iter()` and remain reusable with
+non-overlapping borrowed Context values.
 
 ## Checked numeric invariants
 
@@ -48,23 +51,22 @@ access, so their guarantees remain valid through the object's lifetime.
 ## Measurements
 
 Release measurements were taken on the same machine with the same evaluator
-benchmark harness at `ecc60d5` and after this refactor. Medians (ns/evaluation)
-were:
+benchmark harness before and after removing Builder and ContextFamily. Medians
+(ns/evaluation) were:
 
-| Static stages | `ecc60d5` full | Macro generated full | Evaluation size |
+| Static stages | Before | Direct `Evaluator` construction | Evaluation size |
 | ---: | ---: | ---: | ---: |
-| 16 | 27.54 | 26.80 | 24 B |
-| 32 | 54.96 | 54.96 | 24 B |
-| 64 | 101.17 | 97.90 | 24 B |
+| 16 | 26.80 | 28.18 | 24 B |
+| 32 | 54.96 | 55.71 | 24 B |
+| 64 | 97.90 | 97.57 | 24 B |
 
-The small differences are within measurement noise between local runs; the
-generated match keeps the constant-size evaluation and linear full-consumption
-profile. The current 64-stage runtime-stop measurement was 33.43 ns, while the
-dynamic 64-stage full path was 192.53 ns. The 4.0 two-stage benchmark against
-the real 3.1.0 tag measured 3.13 ns static and 6.93 ns dynamic for full
-consumption, versus 4.33 ns for 3.1.0 `PartialEvalF64`. A runtime one-stage
-stop measured 3.01 ns for static and 5.54 ns dynamic, versus 3.01 ns for 3.1.0.
-These local medians are not performance guarantees.
+The differences are within measurement noise between local runs. The current
+64-stage runtime-stop measurement was 34.20 ns, while the dynamic 64-stage full
+path was 196.28 ns (before: 33.43 ns and 192.53 ns). The 4.0 two-stage
+benchmark against the real 3.1.0 tag measured 3.24 ns static and 6.99 ns
+dynamic for full consumption, versus 4.45 ns for 3.1.0 `PartialEvalF64`. A
+runtime one-stage stop measured 3.01 ns for static and 5.58 ns dynamic, versus
+3.02 ns for 3.1.0. These local medians are not performance guarantees.
 
 The benchmark executable built from `ecc60d5` and the macro version were both
 604,048 and 604,096 bytes respectively (a 48-byte difference). This is the full

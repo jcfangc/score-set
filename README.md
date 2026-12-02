@@ -36,29 +36,28 @@ use standard iterator methods such as `map`, `fold`, `take`, `collect`, or
 
 ## Dynamic evaluator
 
-Dynamic builders accept heterogeneous closures selected at runtime and require
-each stage to implement `Fn + Send + Sync`. Allocation occurs as stages are
-added; evaluation creation and advancement do not allocate. Context and Output
-do not need `Send`, `Sync`, `Clone`, or `'static` unless the caller's own usage
-requires it.
+Dynamic evaluators accept heterogeneous closures selected at runtime and
+require each stage to implement `Fn + Send + Sync`. Allocation occurs as
+stages are added; evaluation creation and advancement do not allocate. Context
+and Output do not need `Send`, `Sync`, `Clone`, or `'static` unless the caller's
+own usage requires it.
 
 ```rust
-use score_set::EvaluatorBuilder;
+use score_set::Evaluator;
 
 let offset = 4;
-let evaluator = EvaluatorBuilder::new_dynamic::<i32, i32>()
+let evaluator = Evaluator::new_dynamic::<i32, i32>()
     .stage(move |value: &mut i32| { *value += offset; *value })
-    .stage(|value: &mut i32| { *value *= 2; *value })
-    .build();
+    .stage(|value: &mut i32| { *value *= 2; *value });
 
 assert_eq!(evaluator.iter(1).collect::<Vec<_>>(), [5, 10]);
 ```
 
-Dynamic stages may borrow configuration. To reuse a dynamic evaluator with
-borrowed Context values having distinct lifetimes, implement `ContextFamily`
-for the Context type instantiated with `'static` and use
-`EvaluatorBuilder::new_dynamic_family::<Family, Output>()`. See
-[`examples/borrowed_context_family.rs`](examples/borrowed_context_family.rs).
+Dynamic stages may borrow configuration, and a dynamic evaluator may use a
+Context containing borrowed data. The Context type and its borrow lifetime are
+fixed when that evaluator is created; reconstruct it when the input lifetime
+changes. For one static plan reused across distinct input lifetimes, use a
+static evaluator. See [`examples/borrowed_context.rs`](examples/borrowed_context.rs).
 
 ## Checked values
 

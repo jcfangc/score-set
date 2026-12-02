@@ -6,9 +6,10 @@
 
 - Added `static_evaluator!` for on-demand generation of heterogeneous static
   stage storage, with no fixed stage-count ceiling.
-- Unified dynamic construction under `new_dynamic` and `new_dynamic_family`;
-  all dynamic stages now require `Send + Sync`.
-- Removed Local/Shared-specific builders and dynamic mode types.
+- Moved dynamic construction onto `Evaluator::new_dynamic`; dynamic stages
+  require `Send + Sync` and are added directly to the evaluator.
+- Removed all evaluator builders and `ContextFamily`; dynamic plans now accept
+  one concrete Context type and lifetime.
 - Replaced generic `V01<T>` with transparent `V01(f64)` and generic
   `Vs01<T, P>` policies with `Vs01 { values: Vec<f64>, tolerance: f64 }`.
 - Removed `UnitValue`, `Exact`, `Rounded`, `Approx`, the exact integer sum
@@ -27,10 +28,9 @@ let evaluator = static_evaluator!(
     |context: &mut Context| second_stage(context),
 );
 
-let dynamic = EvaluatorBuilder::new_dynamic::<Context, Output>()
+let dynamic = Evaluator::new_dynamic::<Context, Output>()
     .stage(first_stage)
-    .stage(second_stage)
-    .build();
+    .stage(second_stage);
 ```
 
 Use `V01::try_new(value)` and `Vs01::try_new(values, tolerance)`. See

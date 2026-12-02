@@ -21,7 +21,7 @@ EOF
 
 cat > "$score_set_bench_tmp/src/main.rs" <<'EOF'
 use score_set_v31::traits::PartialEvalF64;
-use score_set_v4::{static_evaluator, EvaluatorBuilder};
+use score_set_v4::{Evaluator, static_evaluator};
 use std::{hint::black_box, time::{Duration, Instant}};
 
 const ITERATIONS: usize = 1_000_000;
@@ -54,10 +54,10 @@ fn main() {
         |context: &mut f64| { *context += 1.0; *context },
         |context: &mut f64| { *context *= 2.0; *context },
     ));
-    let dynamic_plan = EvaluatorBuilder::new_dynamic::<f64, f64>()
+    let dynamic_plan = Evaluator::new_dynamic::<f64, f64>()
         .stage(|context: &mut f64| { *context += 1.0; *context })
         .stage(|context: &mut f64| { *context *= 2.0; *context })
-        .build();
+        ;
 
     report("handwritten direct", || {
         let input = black_box(3.0_f64);

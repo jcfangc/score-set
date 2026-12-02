@@ -1,5 +1,5 @@
 use core::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use score_set::{EvaluatorBuilder, Vs01, static_evaluator};
+use score_set::{Evaluator, Vs01, static_evaluator};
 use std::alloc::{GlobalAlloc, Layout, System};
 
 struct CountingAllocator;
@@ -47,7 +47,7 @@ fn creating_and_advancing_evaluations_does_not_allocate() {
             *context
         },
     ));
-    let dynamic_plan = EvaluatorBuilder::new_dynamic::<usize, usize>()
+    let dynamic_plan = Evaluator::new_dynamic::<usize, usize>()
         .stage(|context: &mut usize| {
             *context += 1;
             *context
@@ -55,8 +55,7 @@ fn creating_and_advancing_evaluations_does_not_allocate() {
         .stage(|context: &mut usize| {
             *context += 1;
             *context
-        })
-        .build();
+        });
     let buffer_plan = static_evaluator!((
         |context: &mut ReusableContext| {
             context.scratch.clear();

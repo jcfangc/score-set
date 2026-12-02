@@ -34,11 +34,11 @@ The old `EvalF32/F64`, `DynScoreSet32/64`, normalized evaluators, and weighted
 wrappers encoded output type and aggregation rules. Compose measurements and
 math directly in stage closures. If outputs should be summed, use `.sum()` or
 `.fold()` at the call site. For stages selected at runtime, use
-`EvaluatorBuilder::new_dynamic::<C, O>()`; all dynamic stages require
-`Send + Sync`. To reuse a dynamic plan across borrowed Context lifetimes,
-implement `ContextFamily` for a representative such as `Context<'static>` and
-use `new_dynamic_family::<Family, O>()`. The representative is compile-time
-type information; actual inputs may borrow short-lived data.
+`Evaluator::new_dynamic::<C, O>()` and chain `.stage(...)` calls directly on
+the evaluator. Dynamic stages require `Send + Sync`. The Context type and its
+borrow lifetime are fixed for that evaluator; reconstruct it when those
+lifetimes change, or use a static evaluator when one plan must accept
+non-overlapping borrowed inputs.
 
 ## Replace witnessed normalized values
 

@@ -2,46 +2,6 @@ use alloc::{boxed::Box, vec::Vec};
 use core::{iter::FusedIterator, marker::PhantomData};
 
 type DynamicStage<'s, C, O> = dyn Fn(&mut C) -> O + Send + Sync + 's;
-type DynamicFamilyStage<'s, F, O> =
-    dyn for<'a> Fn(&mut <F as ContextFamily>::Context<'a>) -> O + Send + Sync + 's;
-
-/// A family of contexts indexed by the lifetime of data borrowed by an evaluation.
-pub trait ContextFamily {
-    /// The context type used for input lifetime `'a`.
-    type Context<'a>;
-}
-
-/// Constructs runtime-configured evaluators.
-pub struct EvaluatorBuilder;
-
-impl EvaluatorBuilder {
-    /// Starts a dynamic evaluator for one concrete context type.
-    ///
-    /// Dynamic stage closures must be `Send + Sync`:
-    ///
-    /// ```compile_fail
-    /// use score_set::EvaluatorBuilder;
-    /// use std::rc::Rc;
-    /// let capture = Rc::new(());
-    /// let stage = move |_: &mut ()| assert_eq!(Rc::strong_count(&capture), 1);
-    /// let _ = EvaluatorBuilder::new_dynamic::<(), ()>().stage(stage);
-    /// ```
-    pub fn new_dynamic<'s, C, O>() -> DynamicEvaluatorBuilder<'s, C, O>
-    where
-        O: 's,
-    {
-        DynamicEvaluatorBuilder { stages: Vec::new() }
-    }
-
-    /// Starts a dynamic evaluator reusable across context input lifetimes.
-    pub fn new_dynamic_family<'s, F, O>() -> DynamicFamilyEvaluatorBuilder<'s, F, O>
-    where
-        F: ContextFamily + 's,
-        O: 's,
-    {
-        DynamicFamilyEvaluatorBuilder { stages: Vec::new() }
-    }
-}
 
 /// A reusable evaluator plan. Each evaluation borrows the shared stage storage.
 pub struct Evaluator<S> {
@@ -70,52 +30,45 @@ impl<S> Evaluator<S> {
     }
 }
 
-/// A dynamically configured evaluator whose stages are thread-safe.
-pub struct DynamicEvaluatorBuilder<'s, C, O> {
-    stages: Vec<Box<DynamicStage<'s, C, O>>>,
+impl Evaluator<()> {
+    /// Creates an empty dynamically dispatched evaluator.
+    ///
+    /// Stages require `Send + Sync`, but Context and Output do not:
+    ///
+    /// ```compile_fail
+    /// use score_set::Evaluator;
+    /// use std::rc::Rc;
+    /// let capture = Rc::new(());
+    /// let stage = move |_: &mut ()| assert_eq!(Rc::strong_count(&capture), 1);
+    /// let _ = Evaluator::new_dynamic::<(), ()>().stage(stage);
+    /// ```
+    pub fn new_dynamic<'s, C, O>() -> Evaluator<Vec<Box<DynamicStage<'s, C, O>>>>
+    where
+        O: 's,
+    {
+        Evaluator { stages: Vec::new() }
+    }
 }
 
-impl<'s, C, O: 's> DynamicEvaluatorBuilder<'s, C, O> {
-    /// Adds a stage that may borrow configuration for `'s`.
+impl<'s, C, O: 's> Evaluator<Vec<Box<DynamicStage<'s, C, O>>>> {
+    /// Adds a dynamic stage, consuming and returning this evaluator.
+    ///
+    /// The evaluator cannot be extended while an Evaluation borrows it:
+    ///
+    /// ```compile_fail
+    /// use score_set::Evaluator;
+    /// let evaluator = Evaluator::new_dynamic::<usize, usize>()
+    ///     .stage(|context: &mut usize| *context);
+    /// let evaluation = evaluator.iter(0);
+    /// let _evaluator = evaluator.stage(|context: &mut usize| *context + 1);
+    /// drop(evaluation);
+    /// ```
     pub fn stage<G>(mut self, stage: G) -> Self
     where
         G: Fn(&mut C) -> O + Send + Sync + 's,
     {
         self.stages.push(Box::new(stage));
         self
-    }
-
-    /// Builds the reusable runtime-configured evaluator.
-    pub fn build(self) -> Evaluator<Vec<Box<DynamicStage<'s, C, O>>>> {
-        Evaluator {
-            stages: self.stages,
-        }
-    }
-}
-
-/// A dynamically configured evaluator for a family of context lifetimes.
-pub struct DynamicFamilyEvaluatorBuilder<'s, F: ContextFamily, O> {
-    stages: Vec<Box<DynamicFamilyStage<'s, F, O>>>,
-}
-
-impl<'s, F: ContextFamily + 's, O: 's> DynamicFamilyEvaluatorBuilder<'s, F, O> {
-    /// Adds a stage that accepts every context lifetime in the family.
-    pub fn stage<G>(mut self, stage: G) -> Self
-    where
-        G: for<'a> Fn(&mut F::Context<'a>) -> O + Send + Sync + 's,
-    {
-        self.stages.push(Box::new(stage));
-        self
-    }
-
-    /// Builds the reusable runtime-configured evaluator.
-    pub fn build(self) -> Evaluator<DynamicFamilyStages<'s, F, O>> {
-        Evaluator {
-            stages: DynamicFamilyStages {
-                stages: self.stages,
-                family: PhantomData,
-            },
-        }
     }
 }
 
@@ -200,27 +153,5 @@ impl<C, O> StageStorage<C, O> for Vec<Box<dyn Fn(&mut C) -> O + Send + Sync + '_
     #[inline]
     fn call_at(&self, index: usize, context: &mut C) -> O {
         (self[index])(context)
-    }
-}
-
-/// The generated wrapper carries a family marker because `F` only appears in
-/// the stage trait object and is otherwise erased from the storage field.
-#[doc(hidden)]
-pub struct DynamicFamilyStages<'s, F: ContextFamily, O> {
-    stages: Vec<Box<DynamicFamilyStage<'s, F, O>>>,
-    family: PhantomData<fn() -> F>,
-}
-
-impl<'s, 'input, F, O> StageStorage<F::Context<'input>, O> for DynamicFamilyStages<'s, F, O>
-where
-    F: ContextFamily + 's,
-    O: 's,
-{
-    fn len(&self) -> usize {
-        self.stages.len()
-    }
-    #[inline]
-    fn call_at(&self, index: usize, context: &mut F::Context<'input>) -> O {
-        (self.stages[index])(context)
     }
 }

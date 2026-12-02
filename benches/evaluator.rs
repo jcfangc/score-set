@@ -1,4 +1,4 @@
-use score_set::{EvaluatorBuilder, static_evaluator};
+use score_set::{Evaluator, static_evaluator};
 use std::{
     hint::black_box,
     time::{Duration, Instant},
@@ -260,7 +260,7 @@ fn main() {
     ));
     let static_empty = static_evaluator!(());
     let static_one = static_plan!(0);
-    let dynamic_plan = EvaluatorBuilder::new_dynamic::<f64, f64>()
+    let dynamic_plan = Evaluator::new_dynamic::<f64, f64>()
         .stage(|context: &mut f64| {
             *context += 1.0;
             *context
@@ -268,8 +268,7 @@ fn main() {
         .stage(|context: &mut f64| {
             *context *= 2.0;
             *context
-        })
-        .build();
+        });
     let static_eight = static_evaluator!((
         |context: &mut f64| {
             *context += 1.0;
@@ -305,14 +304,14 @@ fn main() {
         },
     ));
     let static_four = static_plan!(0, 1, 2, 3);
-    let mut dynamic_builder = EvaluatorBuilder::new_dynamic::<f64, f64>();
+    let mut dynamic_64_plan = Evaluator::new_dynamic::<f64, f64>();
     for _ in 0..64 {
-        dynamic_builder = dynamic_builder.stage(|context: &mut f64| {
+        dynamic_64_plan = dynamic_64_plan.stage(|context: &mut f64| {
             *context += 1.0;
             *context
         });
     }
-    let dynamic_64 = dynamic_builder.build();
+    let dynamic_64 = dynamic_64_plan;
     let static_16 = static_plan!(0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15);
     let static_32 = static_plan!(
         0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24,
@@ -336,7 +335,7 @@ fn main() {
             context.work.iter().sum::<f64>()
         },
     ));
-    let buffer_dynamic = EvaluatorBuilder::new_dynamic::<BufferContext, f64>()
+    let buffer_dynamic = Evaluator::new_dynamic::<BufferContext, f64>()
         .stage(|context: &mut BufferContext| {
             context.work.clear();
             context.work.extend_from_slice(&context.input);
@@ -347,8 +346,7 @@ fn main() {
                 *value *= 2.0;
             }
             context.work.iter().sum::<f64>()
-        })
-        .build();
+        });
     report("direct calls", || {
         let mut context = black_box(3_f64);
         context += 1.0;
@@ -487,15 +485,15 @@ fn main() {
     report_sized("dynamic64 plan build", 5_000, || {
         build_seed = build_seed.wrapping_add(1);
         let seed = black_box(build_seed);
-        let mut builder = EvaluatorBuilder::new_dynamic::<f64, f64>();
+        let mut plan = Evaluator::new_dynamic::<f64, f64>();
         for stage_index in 0..64 {
             let increment = ((seed + stage_index) % 3 + 1) as f64;
-            builder = builder.stage(move |context: &mut f64| {
+            plan = plan.stage(move |context: &mut f64| {
                 *context += increment;
                 *context
             });
         }
-        black_box(builder.build());
+        black_box(plan);
         0.0
     });
 

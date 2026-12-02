@@ -1,8 +1,8 @@
-use score_set::EvaluatorBuilder;
+use score_set::Evaluator;
 
 fn main() {
     let adjustment = 5;
-    let evaluator = EvaluatorBuilder::new_dynamic::<i64, i64>()
+    let evaluator = Evaluator::new_dynamic::<i64, i64>()
         .stage(move |context: &mut i64| {
             *context += adjustment;
             *context
@@ -10,8 +10,7 @@ fn main() {
         .stage(|context: &mut i64| {
             *context *= 2;
             *context
-        })
-        .build();
+        });
 
     assert_eq!(evaluator.iter(3).collect::<Vec<_>>(), [8, 16]);
 }
