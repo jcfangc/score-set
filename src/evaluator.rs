@@ -9,13 +9,6 @@ pub struct Evaluator<S> {
 }
 
 impl<S> Evaluator<S> {
-    /// Creates a statically dispatched evaluator. Prefer the `static_evaluator!`
-    /// macro for heterogeneous stages.
-    #[doc(hidden)]
-    pub fn new_static(stages: S) -> Self {
-        Self { stages }
-    }
-
     /// Starts a lazy evaluation over `context`.
     pub fn iter<C, O>(&self, context: C) -> Evaluation<'_, S, C, O>
     where
@@ -28,6 +21,12 @@ impl<S> Evaluator<S> {
             marker: PhantomData,
         }
     }
+}
+
+/// Constructs the storage value emitted by `static_evaluator!`.
+#[doc(hidden)]
+pub fn from_static<S>(stages: S) -> Evaluator<S> {
+    Evaluator { stages }
 }
 
 impl Evaluator<()> {

@@ -14,11 +14,9 @@ pub use vs01::{Vs01, Vs01Error};
 
 #[doc(hidden)]
 pub mod __private {
-    pub use crate::evaluator::StageStorage;
+    pub use crate::evaluator::{StageStorage, from_static};
+    pub use score_set_macros::static_evaluator;
 }
-
-#[doc(hidden)]
-pub use score_set_macros::static_evaluator as __static_evaluator;
 
 /// Builds a statically dispatched evaluator from heterogeneous stage expressions.
 ///
@@ -40,9 +38,9 @@ pub use score_set_macros::static_evaluator as __static_evaluator;
 #[macro_export]
 macro_rules! static_evaluator {
     (($($stage:expr),* $(,)?)) => {
-        $crate::__static_evaluator!($crate; $($stage),*)
+        $crate::__private::static_evaluator!($crate; $($stage),*)
     };
     ($($stage:expr),* $(,)?) => {
-        $crate::__static_evaluator!($crate; $($stage),*)
+        $crate::__private::static_evaluator!($crate; $($stage),*)
     };
 }
