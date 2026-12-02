@@ -12,7 +12,11 @@ crates.io, then publishes `score-set`:
    `score-set` package and creates the version tag.
 3. A manually dispatched dry run validates both packages in the same order.
 
-The workflow uses the repository's `CRATES_IO_TOKEN` Actions secret. The publish
-script skips a package version that is already present on crates.io, so retrying
-the release after a partial publish is safe. Ordinary development commits that
+Configure two package-scoped repository Actions secrets:
+
+- `CRATES_IO_MACROS_TOKEN` for publishing `score-set-macros`.
+- `CRATES_IO_TOKEN` for publishing `score-set`.
+
+The publish script skips a package version that is already present on crates.io,
+so retrying after a partial publish is safe. Ordinary development commits that
 do not change the root `Cargo.toml` do not start a release.
