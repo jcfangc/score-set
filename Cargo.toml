@@ -1,17 +1,28 @@
 
 [package]
 name = "score-set"
-version = "3.1.0"
+version.workspace = true
 edition = "2024"
-description = "A Rust library for building static weighted scoring operator sets"
+description = "A Rust library for composing reusable progressive evaluators"
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/jcfangc/score-set"
-keywords = ["scoring", "weighted", "metric", "static", "score"]
+keywords = ["progressive", "evaluator", "iterator", "invariants", "no-std"]
 categories = ["algorithms", "no-std", "science"]
-exclude = ["src/lab.rs", "src/**/tests_for_*.rs"]
 
-[lib]
-doctest = false
+[workspace]
+members = ["score-set-macros"]
+resolver = "3"
+
+[workspace.package]
+version = "4.0.0"
 
 [dependencies]
-witnessed = "0.8.0"
+score-set-macros = { path = "score-set-macros", version = "4.0.0" }
+
+[[bench]]
+name = "evaluator"
+harness = false
+
+[[bench]]
+name = "validation"
+harness = false

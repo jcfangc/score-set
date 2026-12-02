@@ -1,318 +1,104 @@
 # Design Rationale
 
-A score is modeled as a weighted sum of metrics. For a context $x$, each metric consists of a measurement $m$, a mapping $g$, and a weight $w$:
-
-$$
-\operatorname{metric}(x)
-=
-w,g(m(x))
-$$
-
-A score set containing $n$ metrics evaluates:
-
-$$
-\operatorname{score}(x)
-=
-\sum_{i=1}^{n}
-w_i g_i(m_i(x))
-$$
-
-At the mathematical level, every metric has the same structure:
-
-$$
-X
-\xrightarrow{m_i}
-\mathbb{R}
-\xrightarrow{g_i}
-[0,1]
-\xrightarrow{\times w_i}
-\mathbb{R}
-$$
-
-The implementation challenge is therefore not the scoring equation itself. It is how to represent a runtime-selected collection of heterogeneous implementations in a statically typed language.
-
-## The original objective
-
-The initial design attempted to satisfy all of the following properties simultaneously:
-
-1. The set of metrics may be selected at runtime.
-2. Only selected metrics are stored and evaluated.
-3. Each measurement and mapping remains a concrete generic type.
-4. The complete evaluation path is statically dispatched.
-5. Evaluation performs no runtime type branch or indirect call.
-6. The resulting score set has one stable type that can be returned and stored.
-7. The implementation does not enumerate every possible metric subset.
-8. The implementation does not generate machine code at runtime.
-
-Each property is individually reasonable. The difficulty is that they are not jointly satisfiable in ordinary ahead-of-time Rust.
-
-## Runtime selection changes type structure
-
-Assume that $Z$ is an empty evaluator and that $A$ and $B$ are concrete metrics.
-
-A statically composed evaluator may have one of the following structures:
-
-$$
-E_{\varnothing}=Z
-$$
-
-$$
-E_{{A}}=\operatorname{Append}(Z,A)
-$$
-
-$$
-E_{{B}}=\operatorname{Append}(Z,B)
-$$
-
-$$
-E_{{A,B}}
-=
-\operatorname{Append}
-\bigl(
-\operatorname{Append}(Z,A),
-B
-\bigr)
-$$
-
-Although all four values implement the same evaluation operation, they are four different concrete types.
-
-For $N$ independently optional metrics, the runtime configuration may select any member of the power set:
-
-$$
-\mathcal{P}(\mathcal{M})
-$$
-
-where $\mathcal{M}$ is the set of available metrics. The number of possible subsets is:
-
-$$
-\left|\mathcal{P}(\mathcal{M})\right|
-=
-2^N
-$$
-
-If the type of an evaluator directly encodes its selected metrics, runtime selection therefore implies up to $2^N$ different concrete evaluator types.
-
-## A stable return type requires unification
-
-A normal function has one return type determined at compile time:
-
-$$
-\operatorname{compile}
-:
-\operatorname{Configuration}
-\rightarrow
-T
-$$
-
-However, a runtime configuration may produce:
-
-$$
-T_0,\ T_1,\ \ldots,\ T_k
-$$
-
-where the selected $T_i$ is not known until execution.
-
-Return-position `impl Trait` does not change this requirement. It hides the name of one concrete type, but the hidden type must still be identical for every return path.
-
-The central conflict can be expressed as:
-
-$$
-\boxed{
-\text{runtime-selected type structure}
-+
-\text{one concrete result type}
-+
-\text{no type unification mechanism}
-}
-$$
-
-These conditions cannot all hold simultaneously.
-
-A runtime-selected heterogeneous value must eventually be represented using some common structure.
-
-## Where the unavoidable cost can be placed
-
-There are several general ways to unify the possible evaluator structures. Each places the necessary cost in a different part of the system.
-
-### Type erasure
-
-Different concrete evaluators can be represented through a common interface.
-
-Conceptually:
-
-$$
-\exists E.;
-E \land \operatorname{Eval}(E)
-$$
-
-The concrete type $E$ still exists, but callers interact with it through an erased representation.
-
-This preserves arbitrary runtime composition and avoids enumerating all subsets. The cost is an indirect operation when the erased evaluator is invoked.
-
-### Sum types
-
-All supported concrete alternatives can be represented as variants of one finite sum type:
-
-$$
-T
-=
-
-T_1+T_2+\cdots+T_k
-$$
-
-Evaluation inspects the active variant and then invokes the corresponding concrete implementation.
-
-This preserves concrete implementations inside each branch. The cost is a runtime tag selection, and the representation must be updated when the closed set of alternatives changes.
-
-### Fixed product types
-
-All possible metric slots can be represented simultaneously:
-
-$$
-T
-=
-
-T_1\times T_2\times\cdots\times T_N
-$$
-
-Runtime configuration changes the values or activation state of these slots rather than changing the type.
-
-This gives one concrete static structure, but sparse configurations retain the complete product. The cost appears as inactive storage, activation checks, or unnecessary evaluation.
-
-### Enumeration of all subsets
-
-Every possible subset can be assigned its own concrete evaluator and then included in one top-level representation.
-
-The number of cases is:
-
-$$
-2^N
-$$
-
-This can move runtime selection outside the inner evaluation path, but compile time, code size, and maintenance cost grow exponentially.
-
-### Runtime code generation
-
-A runtime configuration can be translated into a specialized native function.
-
-This removes per-metric representation dispatch from the resulting evaluation path, but changes the problem from type composition to runtime compilation.
-
-The cost is no longer a branch or indirect call inside the score loop. It becomes runtime compiler complexity, executable-memory management, platform support, and compilation latency.
-
-## The impossible combination
-
-The original design was effectively searching for a representation with all of these properties:
-
-$$
-\begin{aligned}
-&\text{arbitrary runtime subset selection},\
-&\text{only selected metrics evaluated},\
-&\text{one storable result type},\
-&\text{fully static dispatch},\
-&\text{no exhaustive subset generation},\
-&\text{no runtime code generation}.
-\end{aligned}
-$$
-
-For arbitrary heterogeneous metric types, no ordinary AOT representation provides all six.
-
-A difference selected at runtime must remain observable somewhere. It may appear as:
-
-* a type tag;
-* an indirect function call;
-* an activation state;
-* an enumerated combination;
-* or generated machine code.
-
-The distinction cannot be removed. It can only be relocated.
-
-## Static and dynamic composition are different problems
-
-When a metric composition is known at compile time, its structure can be encoded directly in its concrete type:
-
-$$
-\operatorname{StaticScore}
-=
-T_1\times T_2\times\cdots\times T_n
-$$
-
-The compiler knows the complete call graph and may monomorphize and inline it.
-
-When the composition is selected at runtime, the program instead needs a value-level representation:
-
-$$
-\operatorname{DynamicScore}
-=
-[T_{i_1},T_{i_2},\ldots,T_{i_k}]
-$$
-
-where the indices $i_1,\ldots,i_k$ are determined by runtime data.
-
-The two cases share the same mathematical scoring model, but they do not have the same type-level information.
-
-This distinction is fundamental:
-
-$$
-\text{compile-time-known composition}
-\neq
-\text{runtime-selected composition}
-$$
-
-A general-purpose library should not imply that one representation can preserve all properties of both.
-
-## Selected trade-off
-
-For runtime-selected metric sets, the design accepts one dynamic boundary.
-
-The concrete measurement and mapping implementations remain statically typed within each metric. Only the heterogeneous collection requires a common runtime representation.
-
-Conceptually:
-
-$$
-\text{runtime configuration}
-\longrightarrow
-\left[
-\exists E_1.\operatorname{Eval}(E_1),
-\ldots,
-\exists E_n.\operatorname{Eval}(E_n)
-\right]
-$$
-
-This provides:
-
-* arbitrary runtime metric subsets;
-* evaluation of selected metrics only;
-* one stable and storable score-set type;
-* linear growth with the number of selected metrics;
-* no exponential enumeration of configurations;
-* no runtime compiler.
-
-The corresponding cost is one dynamic dispatch operation per selected metric.
-
-This is not assumed to be universally optimal. It is the smallest general mechanism that preserves runtime heterogeneity without transferring the cost into exponential code generation, inactive computation, or JIT infrastructure.
-
-## Application-level specialization
-
-Applications whose metric composition is known at compile time may use a concrete static representation instead.
-
-Applications whose metric composition is selected at runtime may use the dynamic representation.
-
-An application may also use both, selecting a static representation for common predefined configurations and a dynamic representation for runtime overrides.
-
-This is an application-level optimization rather than an intrinsic two-path requirement of the library.
-
-The general principle is:
-
-$$
-\text{compile-time information}
-\longrightarrow
-\text{type-level composition}
-$$
-
-$$
-\text{runtime information}
-\longrightarrow
-\text{value-level composition}
-$$
-
-The design therefore does not attempt to eliminate all runtime dispatch. It limits runtime dispatch to the point where runtime-selected heterogeneity must be represented, while preserving concrete generic types below that boundary.
+`score-set` keeps progressive execution separate from the meaning of stage
+outputs.
+
+## Progressive evaluation
+
+An evaluator stores an ordered plan of `Fn(&mut Context) -> Output` stages.
+`Evaluator::iter(context)` creates an `Evaluation` that borrows shared stage
+storage, owns its Context, and stores one stage index. The iterator is lazy,
+fused, exact-sized, and constant-sized independently of the stage count.
+
+`static_evaluator!` generates a local generic storage type and an indexed
+integer `match`. This avoids a fixed tuple implementation table while keeping
+heterogeneous closure types, static dispatch, and deferred Context/Output
+constraints. Stage expressions are bound once. The hidden `StageStorage`
+contract, `from_static` constructor, and proc-macro re-export live under
+`__macro_support` because generated code runs in downstream crates. This module
+is public for macro expansion, but is not a stable user API or extension point;
+`static_evaluator!` is the supported static entry.
+
+Dynamic plans store `Vec<Box<dyn Fn(&mut C) -> O + Send + Sync>>`. The vector
+and boxed closures are constructed as stages are added directly to `Evaluator`.
+There is no separate builder or build transition. Rust borrowing prevents
+adding stages while an `Evaluation` borrows the plan; after that evaluation is
+dropped, the caller can consume the evaluator to append more stages. Evaluation
+setup and stage advancement allocate nothing.
+
+Ordinary dynamic evaluators take concrete Context and Output types. Dynamic
+stages require `Send + Sync`, but Context and Output do not receive those bounds.
+Dynamic plans retain one concrete Context type and borrow lifetime. Callers that
+need a plan reused across distinct input lifetimes can choose owned data or a
+static plan; the dynamic API no longer carries a type-family protocol. Static
+plans defer `StageStorage<C, O>` bounds until `iter()` and remain reusable with
+non-overlapping borrowed Context values.
+
+## Checked numeric invariants
+
+`V01` is a transparent `f64` wrapper. Its constructors validate that the value
+is finite and in `[0, 1]`, without modifying it.
+
+`Vs01` accepts any iterator whose items convert to `f64`, then converts,
+validates, sums left-to-right with ordinary `f64` addition, and materializes
+the validated values in `Vec<f64>`. The sum must be within the caller-provided
+finite nonnegative absolute tolerance of one. A zero tolerance means the
+computed floating-point sum itself must equal one; no exact real-number sum is
+promised. One-pass materialization keeps validation and conversion in a single
+traversal, though it does not promise reuse of an input Vec allocation.
+
+The numerical wrappers keep their fields private and expose only immutable
+access, so their guarantees remain valid through the object's lifetime.
+
+## Measurements
+
+Release measurements were taken on the same machine with the same evaluator
+benchmark harness before and after removing Builder and ContextFamily. Medians
+(ns/evaluation) were:
+
+| Static stages | Before | Direct `Evaluator` construction | Evaluation size |
+| ---: | ---: | ---: | ---: |
+| 16 | 26.80 | 28.18 | 24 B |
+| 32 | 54.96 | 55.71 | 24 B |
+| 64 | 97.90 | 97.57 | 24 B |
+
+The differences are within measurement noise between local runs. The current
+64-stage runtime-stop measurement was 34.20 ns, while the dynamic 64-stage full
+path was 196.28 ns (before: 33.43 ns and 192.53 ns). The 4.0 two-stage
+benchmark against the real 3.1.0 tag measured 3.24 ns static and 6.99 ns
+dynamic for full consumption, versus 4.45 ns for 3.1.0 `PartialEvalF64`. A
+runtime one-stage stop measured 3.01 ns for static and 5.58 ns dynamic, versus
+3.02 ns for 3.1.0. These local medians are not performance guarantees.
+
+The benchmark executable built from `ecc60d5` and the macro version were both
+604,048 and 604,096 bytes respectively (a 48-byte difference). This is the full
+benchmark harness binary and does not isolate library code size. A clean,
+controlled compile-time comparison was not collected. Main-crate Rust source
+decreased from 817 to 420 lines; including the new 80-line macro crate, the
+total is 500 lines. The 8-element Vs01 validation benchmark before and after
+reserving the iterator's `size_hint().0` lower bound measured:
+
+| Input path | Before | After |
+| --- | ---: | ---: |
+| Fused array | 113.46 ns | 36.19 ns |
+| Owned Vec | 123.60 ns | 56.97 ns |
+| Collect then validate comparison | 38.52 ns | 42.22 ns |
+
+The collect-then-validate row uses an array and ordinary Vec collection; it is
+not Vs01's conversion path for arbitrary `Into<f64>` items. The timing includes
+normal local benchmark variation. The initial reservation uses the iterator's
+lower size hint capped at 64 elements; this caps only the first allocation, not
+the collection length. Allocation tests verify that arrays, owned Vecs, and a
+lazy exact-size map iterator each require one allocation for the materialized
+result; the previous Vec implementation could grow repeatedly.
+An owned Vec input still materializes into a new Vec because arbitrary iterator
+items are converted to `f64`; allocation reuse is not promised. SmallVec was
+not added because the capacity hint removes the measured growth overhead
+without another storage dependency.
+
+## Boundaries
+
+Evaluator execution does not depend on `V01`, `Vs01`, scoring primitives,
+business rules, search algorithms, pruning, or concurrency schedulers. The
+numeric wrappers do not depend on evaluator storage. Callers may compose them
+inside their own stage functions when that relationship is useful.

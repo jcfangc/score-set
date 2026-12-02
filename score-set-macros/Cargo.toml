@@ -1,0 +1,15 @@
+[package]
+name = "score-set-macros"
+version.workspace = true
+edition = "2024"
+description = "Procedural macros for score-set"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/jcfangc/score-set"
+
+[lib]
+proc-macro = true
+
+[dependencies]
+proc-macro2 = "1"
+quote = "1"
+syn = { version = "2", features = ["full"] }

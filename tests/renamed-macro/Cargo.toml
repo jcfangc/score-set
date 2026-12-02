@@ -1,0 +1,9 @@
+[package]
+name = "score-set-renamed-macro-check"
+version = "0.0.0"
+edition = "2024"
+
+[workspace]
+
+[dependencies]
+score = { package = "score-set", path = "../.." }
