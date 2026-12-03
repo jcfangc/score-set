@@ -1,104 +1,89 @@
-# Design Rationale
+# Design rationale
 
-`score-set` keeps progressive execution separate from the meaning of stage
-outputs.
+## Score composition
 
-## Progressive evaluation
+`Measure<C>` captures an objective observation and may return any output type.
+`Intent` expresses an application's preference over that output and returns a
+validated `V01`. `Metric<M, I>` composes those two steps, with the associated
+input/output equality checked by Rust's type system. `Score<C>` is the common
+interface for a context-dependent checked score. `Weighted<S>` scales any score
+by another `V01`; it does not aggregate scores or claim that a collection of
+weighted values sums to one.
 
-An evaluator stores an ordered plan of `Fn(&mut Context) -> Output` stages.
-`Evaluator::iter(context)` creates an `Evaluation` that borrows shared stage
-storage, owns its Context, and stores one stage index. The iterator is lazy,
-fused, exact-sized, and constant-sized independently of the stage count.
+The crate intentionally ships no concrete measurements or preference curves.
+Those are domain decisions. It also does not add blanket closure adapters or a
+`.weighted()` method: callers can implement the small traits directly and use
+`Metric::new` / `Weighted::new`, while adapters would add public concepts without
+adding composition capability. In particular, a blanket `Intent` impl for
+closures is awkward because its associated `Input` cannot be inferred from an
+unconstrained impl parameter.
 
-`static_evaluator!` generates a local generic storage type and an indexed
-integer `match`. This avoids a fixed tuple implementation table while keeping
-heterogeneous closure types, static dispatch, and deferred Context/Output
-constraints. Stage expressions are bound once. The hidden `StageStorage`
-contract, `from_static` constructor, and proc-macro re-export live under
-`__macro_support` because generated code runs in downstream crates. This module
-is public for macro expansion, but is not a stable user API or extension point;
-`static_evaluator!` is the supported static entry.
+## Progressive execution
 
-Dynamic plans store `Vec<Box<dyn Fn(&mut C) -> O + Send + Sync>>`. The vector
-and boxed closures are constructed as stages are added directly to `Evaluator`.
-There is no separate builder or build transition. Rust borrowing prevents
-adding stages while an `Evaluation` borrows the plan; after that evaluation is
-dropped, the caller can consume the evaluator to append more stages. Evaluation
-setup and stage advancement allocate nothing.
+`Evaluator<S>` owns a reusable, ordered stage plan. Each stage has the form
+`Fn(&C) -> O`; `EvaluatorCursor` borrows the plan, owns one Context, and stores
+only the next stage index. The cursor implements `Iterator`,
+`ExactSizeIterator`, and `FusedIterator`. It runs a stage only when the caller
+requests an item, passes every stage the same immutable Context, advances its
+index before invoking user code, and transfers each output directly to the
+caller. Outputs are not accumulated, retained, or interpreted by the crate.
 
-Ordinary dynamic evaluators take concrete Context and Output types. Dynamic
-stages require `Send + Sync`, but Context and Output do not receive those bounds.
-Dynamic plans retain one concrete Context type and borrow lifetime. Callers that
-need a plan reused across distinct input lifetimes can choose owned data or a
-static plan; the dynamic API no longer carries a type-family protocol. Static
-plans defer `StageStorage<C, O>` bounds until `iter()` and remain reusable with
-non-overlapping borrowed Context values.
+`static_evaluator!` generates heterogeneous static storage and indexed dispatch
+at the call site. It preserves concrete closure types, static dispatch, and
+zero framework allocation. Dynamic plans store boxed `Fn + Send + Sync`
+stages in a `Vec`; allocation happens while stages are added, not while a
+cursor is created or advanced. Context and Output have no unconditional thread
+or ownership bounds. If users need scratch state, they can put it in Context
+and opt into interior mutability. The crate does not manage workspaces,
+concurrency, or scheduling.
 
-## Checked numeric invariants
+The hidden `StageStorage` and `from_static` hooks are public only because
+procedural macro expansion occurs in a downstream crate. They are implementation
+support rather than stable user-facing APIs.
 
-`V01` is a transparent `f64` wrapper. Its constructors validate that the value
-is finite and in `[0, 1]`, without modifying it.
+## Numeric invariants
 
-`Vs01` accepts any iterator whose items convert to `f64`, then converts,
-validates, sums left-to-right with ordinary `f64` addition, and materializes
-the validated values in `Vec<f64>`. The sum must be within the caller-provided
-finite nonnegative absolute tolerance of one. A zero tolerance means the
-computed floating-point sum itself must equal one; no exact real-number sum is
-promised. One-pass materialization keeps validation and conversion in a single
-traversal, though it does not promise reuse of an input Vec allocation.
+`V01` stores a finite `f64` in `[0, 1]`. `Vs01` materializes a nonempty sequence
+of finite `f64` values in `[0, 1]` whose left-to-right `f64` sum is within an
+explicit absolute tolerance of one. Construction validates without normalizing
+or mutating values. These invariant wrappers are independent of evaluator and
+score composition internals.
 
-The numerical wrappers keep their fields private and expose only immutable
-access, so their guarantees remain valid through the object's lifetime.
+## Version 5 changes
 
-## Measurements
+Version 5 restores the useful measurement/intent composition model from 3.1
+with typed `V01` outputs, while retaining version 4's progressive execution
+plan. Stages now receive `&C`, and `Evaluation` / `iter` are named
+`EvaluatorCursor` / `cursor`. This removes implicit mutable state threading;
+callers that need it can choose `Cell`, `RefCell`, or another application-level
+mechanism. No legacy partial/residual interface, concrete preference curve,
+automatic aggregation, or pruning policy is restored.
 
-Release measurements were taken on the same machine with the same evaluator
-benchmark harness before and after removing Builder and ContextFamily. Medians
-(ns/evaluation) were:
+## Performance comparison
 
-| Static stages | Before | Direct `Evaluator` construction | Evaluation size |
+A local release harness built both the 4.0.0 branch (`30cbfa8`) and the 5.0
+working tree with identical heterogeneous stages, input values, output values,
+`black_box` placement, and sample loops. Each case used 2,000,000 evaluations
+per sample and the median of 9 samples. The final run was pinned to one CPU core:
+
+| Stages | 4.0.0 | 5.0.0 | Cursor size (both) |
 | ---: | ---: | ---: | ---: |
-| 16 | 26.80 | 28.18 | 24 B |
-| 32 | 54.96 | 55.71 | 24 B |
-| 64 | 97.90 | 97.57 | 24 B |
+| 8 | 11.04 ns | 12.70 ns | 24 B |
+| 16 | 24.63 ns | 24.36 ns | 24 B |
+| 32 | 50.00 ns | 49.73 ns | 24 B |
+| 64 | 102.01 ns | 100.31 ns | 24 B |
 
-The differences are within measurement noise between local runs. The current
-64-stage runtime-stop measurement was 34.20 ns, while the dynamic 64-stage full
-path was 196.28 ns (before: 33.43 ns and 192.53 ns). The 4.0 two-stage
-benchmark against the real 3.1.0 tag measured 3.24 ns static and 6.99 ns
-dynamic for full consumption, versus 4.45 ns for 3.1.0 `PartialEvalF64`. A
-runtime one-stage stop measured 3.01 ns for static and 5.58 ns dynamic, versus
-3.02 ns for 3.1.0. These local medians are not performance guarantees.
+The 8-stage result was about 1.7 ns slower in 5.0, while the larger cases were
+within the run's small variation. Repeated unpinned runs had more variance,
+including an occasional 64-stage result about 10% slower; pinning the process
+removed that signal. The evaluator cursor remained 24 B for every stage count.
+This is a local measurement, not a claim of universal speedup or exact parity.
+The comparison can be reproduced with `scripts/bench-v4.0-v5.sh`.
 
-The benchmark executable built from `ecc60d5` and the macro version were both
-604,048 and 604,096 bytes respectively (a 48-byte difference). This is the full
-benchmark harness binary and does not isolate library code size. A clean,
-controlled compile-time comparison was not collected. Main-crate Rust source
-decreased from 817 to 420 lines; including the new 80-line macro crate, the
-total is 500 lines. The 8-element Vs01 validation benchmark before and after
-reserving the iterator's `size_hint().0` lower bound measured:
-
-| Input path | Before | After |
-| --- | ---: | ---: |
-| Fused array | 113.46 ns | 36.19 ns |
-| Owned Vec | 123.60 ns | 56.97 ns |
-| Collect then validate comparison | 38.52 ns | 42.22 ns |
-
-The collect-then-validate row uses an array and ordinary Vec collection; it is
-not Vs01's conversion path for arbitrary `Into<f64>` items. The timing includes
-normal local benchmark variation. The initial reservation uses the iterator's
-lower size hint capped at 64 elements; this caps only the first allocation, not
-the collection length. Allocation tests verify that arrays, owned Vecs, and a
-lazy exact-size map iterator each require one allocation for the materialized
-result; the previous Vec implementation could grow repeatedly.
-An owned Vec input still materializes into a new Vec because arbitrary iterator
-items are converted to `f64`; allocation reuse is not promised. SmallVec was
-not added because the capacity hint removes the measured growth overhead
-without another storage dependency.
-
-## Boundaries
-
-Evaluator execution does not depend on `V01`, `Vs01`, scoring primitives,
-business rules, search algorithms, pruning, or concurrency schedulers. The
-numeric wrappers do not depend on evaluator storage. Callers may compose them
-inside their own stage functions when that relationship is useful.
+A separate score-composition harness compared the 3.1 `metric64` path
+(measurement, map to witnessed `f64`, weight) with the 5.0
+`Metric`/`Weighted` path on the same `u64` input and formula. Both returned the
+same checksum; medians were 5.83 ns/op for 3.1 and 3.67 ns/op for 5.0. This is
+consistent with a rerun at 5.87 ns/op for 3.1 and 3.64 ns/op for 5.0. The
+comparison can be reproduced with `scripts/bench-v3.1.sh`; it is illustrative,
+not a cross-machine guarantee.

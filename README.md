@@ -1,45 +1,76 @@
 # score-set
 
-`score-set` provides reusable progressive evaluators and checked floating-point
-invariants. Evaluations own their contexts, share an ordered plan, and execute
-stages lazily through the standard `Iterator` interface. The library is
-`no_std + alloc`.
+`score-set` provides composable measurements and checked scores alongside a
+lazy progressive evaluator. A `Measure` describes an observation, an `Intent`
+maps that observation to a checked preference, and a `Score` composes them.
+Stages consume a shared immutable Context and return independent outputs.
+The library is `no_std + alloc`.
+
+## Compose a score
+
+The library defines no domain-specific measurement or preference function;
+applications provide those implementations:
+
+```rust
+use score_set::{Intent, Measure, Metric, Score, V01, Weighted};
+
+struct TextLength;
+impl Measure<String> for TextLength {
+    type Output = usize;
+    fn measure(&self, text: &String) -> usize { text.len() }
+}
+
+struct PreferShortText;
+impl Intent for PreferShortText {
+    type Input = usize;
+    fn evaluate(&self, length: usize) -> V01 {
+        V01::new(1.0 / (1.0 + length as f64))
+    }
+}
+
+let shortness = Metric::new(TextLength, PreferShortText);
+let weighted = Weighted::new(shortness, V01::new(0.5));
+assert!(weighted.score(&String::from("hello")).get() > 0.0);
+```
+
+The association `Intent<Input = Measure::Output>` is checked at compile time.
+`Weighted` can wrap any `Score`; it scales one value but does not aggregate or
+normalize multiple scores.
 
 ## Static evaluator
 
 `static_evaluator!` accepts heterogeneous stage expressions, retains their
-concrete closure types, and performs no framework heap allocation. The plan can
-be reused with non-`Clone` contexts and across distinct input borrow lifetimes.
+concrete closure types, and performs no framework heap allocation. Each stage
+receives the same immutable Context. The plan can be reused across distinct
+input borrow lifetimes.
 
 ```rust
 use score_set::static_evaluator;
 
 struct Context { value: i32 }
-
 let evaluator = static_evaluator!(
-    |ctx: &mut Context| { ctx.value += 2; ctx.value },
-    |ctx: &mut Context| { ctx.value *= 3; ctx.value },
+    |ctx: &Context| ctx.value + 2,
+    |ctx: &Context| ctx.value * 3,
 );
 
-let mut evaluation = evaluator.iter(Context { value: 1 });
-assert_eq!(evaluation.next(), Some(3));
-assert_eq!(evaluation.context().value, 3);
-assert_eq!(evaluation.next(), Some(9));
-assert_eq!(evaluation.next(), None);
-assert_eq!(evaluation.into_context().value, 9);
+let mut cursor = evaluator.cursor(Context { value: 1 });
+assert_eq!(cursor.next(), Some(3));
+assert_eq!(cursor.stage_num(), 1);
+assert_eq!(cursor.next(), Some(3));
+assert_eq!(cursor.next(), None);
+assert_eq!(cursor.into_context().value, 1);
 ```
 
-Each stage expression is evaluated once. The macro supports empty plans,
-trailing commas, and any number of stages. Stage outputs are returned as-is;
-use standard iterator methods such as `map`, `fold`, `take`, `collect`, or
-`last` to consume them.
+Stage expressions are evaluated once. Empty plans, trailing commas, and
+arbitrary stage counts are supported. Outputs are returned as-is; use standard
+Iterator methods such as `map`, `fold`, `take`, `collect`, or `last`.
 
 ## Dynamic evaluator
 
 Dynamic evaluators accept heterogeneous closures selected at runtime and
 require each stage to implement `Fn + Send + Sync`. Allocation occurs as
-stages are added; evaluation creation and advancement do not allocate. Context
-and Output do not need `Send`, `Sync`, `Clone`, or `'static` unless the caller's
+stages are added; cursor creation and advancement do not allocate. Context and
+Output do not need `Send`, `Sync`, `Clone`, or `'static` unless the caller's
 own usage requires it.
 
 ```rust
@@ -47,17 +78,15 @@ use score_set::Evaluator;
 
 let offset = 4;
 let evaluator = Evaluator::new_dynamic::<i32, i32>()
-    .stage(move |value: &mut i32| { *value += offset; *value })
-    .stage(|value: &mut i32| { *value *= 2; *value });
+    .stage(move |value: &i32| *value + offset)
+    .stage(|value: &i32| *value * 2);
 
-assert_eq!(evaluator.iter(1).collect::<Vec<_>>(), [5, 10]);
+assert_eq!(evaluator.cursor(1).collect::<Vec<_>>(), [5, 2]);
 ```
 
-Dynamic stages may borrow configuration, and a dynamic evaluator may use a
-Context containing borrowed data. The Context type and its borrow lifetime are
-fixed when that evaluator is created; reconstruct it when the input lifetime
-changes. For one static plan reused across distinct input lifetimes, use a
-static evaluator. See [`examples/borrowed_context.rs`](examples/borrowed_context.rs).
+Need per-evaluation scratch state? Put it in the Context and use interior
+mutability such as `Cell` or `RefCell` where appropriate. The evaluator itself
+does not manage mutable workspaces or schedule concurrent tasks.
 
 ## Checked values
 
@@ -71,28 +100,13 @@ assert_eq!(weight.get(), 0.75);
 # Ok::<(), score_set::V01Error>(())
 ```
 
-`Vs01` converts any finite iterator of `Into<f64>` items into private `Vec<f64>`
-storage. It requires a nonempty collection, each value in `[0, 1]`, and a
-left-to-right ordinary `f64` sum within the explicit absolute tolerance:
+`Vs01` materializes values converted to `f64` in a private `Vec`. It requires a
+nonempty sequence, every value in `[0, 1]`, and an ordinary left-to-right
+floating-point sum within the explicit absolute tolerance of one. It does not
+normalize or modify the input.
 
-```rust
-use score_set::Vs01;
+## Version 5
 
-let weights = Vs01::new([0.2_f64, 0.3, 0.5], 1e-12);
-assert_eq!(weights.values(), &[0.2, 0.3, 0.5]);
-```
-
-The input is validated without normalization, clamping, or mutation. A zero
-tolerance requires the computed floating-point sum to equal `1.0` exactly.
-
-## Version 4
-
-Version 4 is a breaking redesign. The old `Measure`, weighted evaluator,
-dynamic score-set, and `PartialEvalF32/F64` execution APIs were removed. See
-[CHANGELOG.md](CHANGELOG.md) and [MIGRATION.md](MIGRATION.md).
-
-For maintainers, [RELEASING.md](RELEASING.md) documents the publication order
-for the macro and main crates.
-
-The evaluator does not interpret outputs or impose scoring, monotonicity,
-normalization, search, pruning, or scheduling semantics.
+Version 5 restores reusable measurement and score composition while changing
+progressive stages to receive `&Context`. See [CHANGELOG.md](CHANGELOG.md) and
+[MIGRATION.md](MIGRATION.md) for the breaking changes.

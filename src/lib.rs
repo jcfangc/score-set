@@ -1,14 +1,16 @@
-//! Reusable, progressive evaluation plans and checked numeric invariants.
+//! Reusable progressive evaluators, composable scores, and checked numeric invariants.
 #![no_std]
 #![forbid(unsafe_code)]
 
 extern crate alloc;
 
 mod evaluator;
+mod score;
 mod v01;
 mod vs01;
 
-pub use evaluator::{Evaluation, Evaluator};
+pub use evaluator::{Evaluator, EvaluatorCursor};
+pub use score::{Intent, Measure, Metric, Score, Weighted};
 pub use v01::{V01, V01Error};
 pub use vs01::{Vs01, Vs01Error};
 
@@ -27,22 +29,22 @@ pub mod __macro_support {
 ///
 /// ```compile_fail
 /// use score_set::static_evaluator;
-/// let plan = static_evaluator!(|value: &mut usize| *value, |value: &mut String| value.len());
-/// let _ = plan.iter(1_usize).next();
+/// let plan = static_evaluator!(|value: &usize| *value, |value: &String| value.len());
+/// let _ = plan.cursor(1_usize).next();
 /// ```
 ///
 /// ```compile_fail
 /// use score_set::static_evaluator;
-/// let plan = static_evaluator!(|_: &mut ()| 1_usize, |_: &mut ()| String::new());
-/// let _ = plan.iter(()).next();
+/// let plan = static_evaluator!(|_: &()| 1_usize, |_: &()| String::new());
+/// let _ = plan.cursor(()).next();
 /// ```
 ///
-/// Stage outputs cannot borrow the temporary mutable Context borrow:
+/// Stage outputs cannot borrow the Context owned by the cursor and outlive it:
 ///
 /// ```compile_fail
 /// use score_set::static_evaluator;
-/// let plan = static_evaluator!(|context: &mut String| context.as_str());
-/// let escaped = plan.iter(String::from("temporary context")).next().unwrap();
+/// let plan = static_evaluator!(|context: &String| context.as_str());
+/// let escaped = plan.cursor(String::from("temporary context")).next().unwrap();
 /// println!("{escaped}");
 /// ```
 #[macro_export]

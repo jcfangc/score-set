@@ -1,5 +1,23 @@
 # Changelog
 
+## 5.0.0
+
+### Breaking changes
+
+- Added `Measure`, `Intent`, and `Score`, with `Metric` and `Weighted` score
+  combinators. Applications provide all concrete measurement and intent logic.
+- Changed static and dynamic stages from `Fn(&mut Context) -> Output` to
+  `Fn(&Context) -> Output`.
+- Renamed `Evaluation` to `EvaluatorCursor` and `Evaluator::iter` to
+  `Evaluator::cursor`; removed mutable Context access from the cursor.
+- Kept stage outputs independent and unconstrained; no score aggregation or
+  control-flow meaning is assigned by the evaluator.
+- Kept `V01` and `Vs01` on their 4.0 `f64` validation contracts.
+
+### Migration
+
+See [MIGRATION.md](MIGRATION.md) for the 4.x to 5.0 migration guide.
+
 ## 4.0.0
 
 ### Breaking changes
