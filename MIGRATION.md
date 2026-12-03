@@ -1,7 +1,91 @@
-# Migrating from 4.x to 5.0
+# Migrating to 5.0
 
 Version 5 restores typed score composition and changes evaluator stages to
-receive an immutable Context. This is a breaking API release.
+receive Context through a shared reference. This is a breaking API release;
+interior mutability remains possible in user-defined Context types.
+
+## From 3.1 directly to 5.0
+
+The 5.0 score layer keeps the useful composition boundary from 3.1, but returns
+`V01` instead of a witnessed raw `f64`:
+
+| 3.1 API | 5.0 API |
+| --- | --- |
+| `Measure<C>` | `Measure<C>` (arbitrary associated `Output`) |
+| `Map01F64` | `Intent` (returns `V01`) |
+| `EvalF64` | `Score<C>` (returns `V01`) |
+| `NormalizedEval64<M, G>` | `Metric<M, I>` |
+| `Weighted64<S>` / `weight64` | `Weighted<S>` / `V01::new(weight)` |
+| `Witnessed<f64, V01>` | `V01` |
+| `metric64(measure, map, weight)` | `Weighted::new(Metric::new(measure, intent), weight)` |
+
+For example, a 3.1 `metric64` pipeline becomes:
+
+```rust
+use score_set::{Intent, Measure, Metric, Score, V01, Weighted};
+
+struct Length;
+impl Measure<str> for Length {
+    type Output = usize;
+    fn measure(&self, text: &str) -> usize { text.len() }
+}
+
+struct PreferShort;
+impl Intent for PreferShort {
+    type Input = usize;
+    fn evaluate(&self, length: usize) -> V01 {
+        V01::new(1.0 / (1.0 + length as f64))
+    }
+}
+
+let score = Weighted::new(
+    Metric::new(Length, PreferShort),
+    V01::new(0.5),
+);
+let value = score.score("example");
+```
+
+### `PartialEvalF64`
+
+There is no direct `PartialEvalF64` replacement. Represent its cheap and
+expensive computations as ordered stages with a common output type, then let
+the caller consume as many outputs as its policy requires:
+
+```rust
+let evaluator = score_set::static_evaluator!(
+    |context: &Candidate| cheap_loss(context),
+    |context: &Candidate| complete_loss(context),
+);
+let mut losses = evaluator.cursor(&candidate);
+let first_loss = losses.next();
+if should_continue(first_loss) {
+    let complete_loss = losses.next();
+    consume(complete_loss);
+}
+```
+
+The evaluator only guarantees order and lazy execution. It does not identify a
+partial loss, residual loss, bound, or valid pruning condition. Preserve the
+3.1 algorithm's incumbent comparison, loss aggregation, and proof that early
+termination is sound in application code. In 5.0, later stages receive the
+same Context through a shared reference; one stage's output is not implicitly
+passed to another stage.
+
+### `DynScoreSet64`
+
+Use a dynamic evaluator when runtime configuration selects the stages, then
+aggregate explicitly with standard Iterator methods:
+
+```rust
+let evaluator = score_set::Evaluator::new_dynamic::<Candidate, f64>()
+    .stage(|candidate| gc_score(candidate).get())
+    .stage(|candidate| tm_score(candidate).get());
+let total = evaluator.cursor(&candidate).sum::<f64>();
+```
+
+This does not automatically preserve any normalization, weighting, or
+pruning semantics previously supplied by a `DynScoreSet64` helper. Add those
+rules explicitly at the call site or in application-owned `Score` types.
 
 ## Restore reusable score composition
 

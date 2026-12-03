@@ -85,7 +85,10 @@ impl<S, C, O> EvaluatorCursor<'_, S, C, O> {
         self.stage_num
     }
 
-    /// Returns the immutable Context for this cursor.
+    /// Returns this cursor's Context through a shared reference.
+    ///
+    /// The shared reference follows Rust's borrowing rules but does not
+    /// prevent interior mutability in `C`.
     pub fn context(&self) -> &C {
         &self.context
     }

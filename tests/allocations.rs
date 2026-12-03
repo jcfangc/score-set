@@ -1,12 +1,32 @@
 use core::cell::RefCell;
 use core::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use score_set::{Evaluator, Vs01, static_evaluator};
+use score_set::{Evaluator, Intent, Measure, Metric, Score, V01, Vs01, Weighted, static_evaluator};
 use std::alloc::{GlobalAlloc, Layout, System};
 
 struct CountingAllocator;
 
 static TRACKING: AtomicBool = AtomicBool::new(false);
 static ALLOCATIONS: AtomicUsize = AtomicUsize::new(0);
+
+struct Length;
+
+impl Measure<str> for Length {
+    type Output = usize;
+
+    fn measure(&self, text: &str) -> usize {
+        text.len()
+    }
+}
+
+struct PreferShort;
+
+impl Intent for PreferShort {
+    type Input = usize;
+
+    fn evaluate(&self, length: usize) -> V01 {
+        V01::new(1.0 / (1.0 + length as f64))
+    }
+}
 
 struct ReusableContext {
     input: [usize; 32],
@@ -65,6 +85,7 @@ fn creating_and_advancing_evaluations_does_not_allocate() {
         scratch: RefCell::new(Vec::with_capacity(32)),
     };
     let small_weights = [0.125_f64; 8];
+    let score = Weighted::new(Metric::new(Length, PreferShort), V01::new(0.5));
 
     ALLOCATIONS.store(0, Ordering::SeqCst);
     TRACKING.store(true, Ordering::SeqCst);
@@ -92,6 +113,7 @@ fn creating_and_advancing_evaluations_does_not_allocate() {
         reused_evaluation.next().unwrap(),
     ];
     let reused_context = reused_evaluation.into_context();
+    let composed_score = score.score("allocation-free");
     TRACKING.store(false, Ordering::SeqCst);
 
     assert_eq!((built_static_sum, static_sum, dynamic_sum), (3, 3, 3));
@@ -99,6 +121,7 @@ fn creating_and_advancing_evaluations_does_not_allocate() {
     assert_eq!(reused_outputs, [32, 64]);
     assert_eq!(buffer_capacity, 32);
     assert_eq!(reused_context.scratch.borrow().capacity(), 32);
+    assert!((0.0..=1.0).contains(&composed_score.get()));
     assert_eq!(ALLOCATIONS.load(Ordering::SeqCst), 0);
 
     ALLOCATIONS.store(0, Ordering::SeqCst);

@@ -79,6 +79,6 @@ impl<S> Weighted<S> {
 impl<C: ?Sized, S: Score<C>> Score<C> for Weighted<S> {
     #[inline]
     fn score(&self, context: &C) -> V01 {
-        V01::new(self.weight.get() * self.inner.score(context).get())
+        self.weight.product(self.inner.score(context))
     }
 }
