@@ -47,27 +47,29 @@ let value = score.score("example");
 
 ### `PartialEvalF64`
 
-There is no direct `PartialEvalF64` replacement. Represent its cheap and
-expensive computations as ordered stages with a common output type, then let
-the caller consume as many outputs as its policy requires:
+There is no direct `PartialEvalF64` replacement. Represent its partial loss
+and residual loss as ordered stages with a common output type, then let the
+caller aggregate them explicitly:
 
 ```rust
 let evaluator = score_set::static_evaluator!(
-    |context: &Candidate| cheap_loss(context),
-    |context: &Candidate| complete_loss(context),
+    |ctx: &&Candidate| partial_loss(ctx),
+    |ctx: &&Candidate| residual_loss(ctx),
 );
-let mut losses = evaluator.cursor(&candidate);
-let first_loss = losses.next();
-if should_continue(first_loss) {
-    let complete_loss = losses.next();
-    consume(complete_loss);
+let mut cursor = evaluator.cursor(&candidate);
+let partial = cursor.next().unwrap();
+if partial <= threshold {
+    let total = partial + cursor.next().unwrap();
+    consume(total);
 }
 ```
 
 The evaluator only guarantees order and lazy execution. It does not identify a
 partial loss, residual loss, bound, or valid pruning condition. Preserve the
-3.1 algorithm's incumbent comparison, loss aggregation, and proof that early
-termination is sound in application code. In 5.0, later stages receive the
+3.1 algorithm's incumbent comparison and proof that early termination is
+sound in application code. The example assumes a minimization problem, a
+nonnegative residual, and that equality continues evaluation; adapt the
+condition to the application's actual proof. In 5.0, later stages receive the
 same Context through a shared reference; one stage's output is not implicitly
 passed to another stage.
 
@@ -77,9 +79,9 @@ Use a dynamic evaluator when runtime configuration selects the stages, then
 aggregate explicitly with standard Iterator methods:
 
 ```rust
-let evaluator = score_set::Evaluator::new_dynamic::<Candidate, f64>()
-    .stage(|candidate| gc_score(candidate).get())
-    .stage(|candidate| tm_score(candidate).get());
+let evaluator = score_set::Evaluator::new_dynamic::<&Candidate, f64>()
+    .stage(|candidate| gc_score(*candidate).get())
+    .stage(|candidate| tm_score(*candidate).get());
 let total = evaluator.cursor(&candidate).sum::<f64>();
 ```
 

@@ -35,6 +35,14 @@ impl Score<()> for FixedScore {
     }
 }
 
+struct RuntimeScore;
+
+impl Score<V01> for RuntimeScore {
+    fn score(&self, value: &V01) -> V01 {
+        *value
+    }
+}
+
 fn report(name: &str, mut run: impl FnMut() -> f64) {
     for _ in 0..(ITERATIONS / 10) {
         black_box(run());
@@ -61,6 +69,7 @@ fn main() {
     let measure_then_intent = Metric::new(Value, Preference);
     let weighted_metric = Weighted::new(measure_then_intent, V01::new(0.5));
     let weighted_fixed = Weighted::new(FixedScore, V01::new(0.25));
+    let weighted_runtime = Weighted::new(RuntimeScore, V01::new(0.25));
     let score = V01::new(0.8);
     let weight = V01::new(0.25);
 
@@ -70,8 +79,17 @@ fn main() {
     report("weighted fixed score", || {
         black_box(weighted_fixed.score(&black_box(())).get())
     });
-    report("checked V01 product", || {
-        black_box(V01::new(weight.get() * score.get()).get())
+    report("weighted runtime score", || {
+        black_box(weighted_runtime.score(&black_box(score)).get())
     });
-    report("raw f64 product", || black_box(weight.get() * score.get()));
+    report("checked V01 product", || {
+        let runtime_weight = black_box(weight);
+        let runtime_score = black_box(score);
+        black_box(V01::new(runtime_weight.get() * runtime_score.get()).get())
+    });
+    report("raw f64 product", || {
+        let runtime_weight = black_box(weight);
+        let runtime_score = black_box(score);
+        black_box(runtime_weight.get() * runtime_score.get())
+    });
 }
