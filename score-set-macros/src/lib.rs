@@ -54,7 +54,7 @@ pub fn static_evaluator(input: TokenStream) -> TokenStream {
         impl<__Context, __Output, #(#generics),*> #root::__macro_support::StageStorage<__Context, __Output>
             for __ScoreSetStaticStages<#(#generics),*>
         where
-            #(#generics: ::core::ops::Fn(&mut __Context) -> __Output,)*
+            #(#generics: ::core::ops::Fn(&__Context) -> __Output,)*
         {
             #[inline]
             fn len(&self) -> ::core::primitive::usize { #count }
@@ -62,11 +62,11 @@ pub fn static_evaluator(input: TokenStream) -> TokenStream {
             fn call_at(
                 &self,
                 index: ::core::primitive::usize,
-                context: &mut __Context,
+                context: &__Context,
             ) -> __Output {
                 match index {
                     #(#arms)*
-                    _ => ::core::unreachable!("stage index checked by Evaluation"),
+                    _ => ::core::unreachable!("stage index checked by EvaluatorCursor"),
                 }
             }
         }

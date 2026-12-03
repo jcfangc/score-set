@@ -5,126 +5,80 @@ repo_root=$(git rev-parse --show-toplevel)
 score_set_bench_tmp=$(mktemp -d)
 trap 'rm -rf "$score_set_bench_tmp"' EXIT
 
-mkdir -p "$score_set_bench_tmp/legacy" "$score_set_bench_tmp/src"
-git -C "$repo_root" archive v3.1.0 | tar -x -C "$score_set_bench_tmp/legacy"
+mkdir -p "$score_set_bench_tmp/v3" "$score_set_bench_tmp/src"
+git -C "$repo_root" archive v3.1.0 | tar -x -C "$score_set_bench_tmp/v3"
 
-cat > "$score_set_bench_tmp/Cargo.toml" <<EOF
+cat > "$score_set_bench_tmp/Cargo.toml" <<EOF_MANIFEST
 [package]
-name = "score-set-v31-benchmark"
+name = "score-set-score-composition-benchmark"
 version = "0.1.0"
 edition = "2024"
 
 [dependencies]
-score-set-v31 = { package = "score-set", path = "legacy" }
-score-set-v4 = { package = "score-set", path = "$repo_root" }
-EOF
+score-set-v31 = { package = "score-set", path = "v3" }
+score-set-v5 = { package = "score-set", path = "$repo_root" }
+witnessed = "0.8.0"
+EOF_MANIFEST
 
-cat > "$score_set_bench_tmp/src/main.rs" <<'EOF'
-use score_set_v31::traits::PartialEvalF64;
-use score_set_v4::{Evaluator, static_evaluator};
+cat > "$score_set_bench_tmp/src/main.rs" <<'EOF_RUST'
 use std::{hint::black_box, time::{Duration, Instant}};
+use witnessed::WitnessExt;
+use score_set_v31::traits::EvalF64;
+use score_set_v5::{Intent, Measure, Metric, Score, V01, Weighted};
 
-const ITERATIONS: usize = 1_000_000;
-const SAMPLES: usize = 5;
+struct Measurement;
+impl Measure<u64> for Measurement {
+    type Output = u64;
+    fn measure(&self, value: &u64) -> u64 { *value }
+}
+struct Preference;
+impl Intent for Preference {
+    type Input = u64;
+    fn evaluate(&self, value: u64) -> V01 { V01::new(1.0 / (1.0 + value as f64)) }
+}
+struct Measurement3;
+impl score_set_v31::traits::Measure<u64> for Measurement3 {
+    type Output = u64;
+    fn measure(&self, value: &u64) -> u64 { *value }
+}
+struct Preference3;
+impl score_set_v31::traits::Map01F64 for Preference3 {
+    type Input = u64;
+    fn map(&self, value: u64) -> witnessed::Witnessed<f64, score_set_v31::traits::V01> {
+        (1.0 / (1.0 + value as f64))
+            .witness()
+            .by(score_set_v31::traits::prove_v01_f64)
+            .unwrap()
+    }
+}
 
-struct TwoStage;
-impl PartialEvalF64<f64> for TwoStage {
-    fn partial(&self, context: &f64) -> f64 { context + 1.0 }
-    fn residual(&self, context: &f64) -> f64 { (context + 1.0) * 2.0 }
+fn report(name: &str, mut f: impl FnMut() -> f64) {
+    const ITERATIONS: usize = 2_000_000;
+    const SAMPLES: usize = 9;
+    for _ in 0..200_000 { black_box(f()); }
+    let mut samples = Vec::<Duration>::with_capacity(SAMPLES);
+    let mut checksum = 0.0;
+    for _ in 0..SAMPLES {
+        let start = Instant::now();
+        for _ in 0..ITERATIONS { checksum += black_box(f()); }
+        samples.push(start.elapsed());
+    }
+    samples.sort_unstable();
+    println!("{name:20} {:.2} ns/op checksum={}",
+        samples[SAMPLES / 2].as_nanos() as f64 / ITERATIONS as f64,
+        black_box(checksum));
 }
 
 fn main() {
-    fn report(name: &str, mut run: impl FnMut() -> f64) {
-        for _ in 0..100_000 { black_box(run()); }
-        let mut samples = Vec::<Duration>::with_capacity(SAMPLES);
-        let mut checksum = 0.0;
-        for _ in 0..SAMPLES {
-            let start = Instant::now();
-            for _ in 0..ITERATIONS { checksum += black_box(run()); }
-            samples.push(start.elapsed());
-        }
-        samples.sort_unstable();
-        println!("{name:28} {:.2} ns/candidate median (checksum {})",
-            samples[SAMPLES / 2].as_nanos() as f64 / ITERATIONS as f64,
-            black_box(checksum));
-    }
-
-    let v3: Box<dyn PartialEvalF64<f64>> = Box::new(TwoStage);
-    let static_plan = static_evaluator!((
-        |context: &mut f64| { *context += 1.0; *context },
-        |context: &mut f64| { *context *= 2.0; *context },
-    ));
-    let dynamic_plan = Evaluator::new_dynamic::<f64, f64>()
-        .stage(|context: &mut f64| { *context += 1.0; *context })
-        .stage(|context: &mut f64| { *context *= 2.0; *context })
-        ;
-
-    report("handwritten direct", || {
-        let input = black_box(3.0_f64);
-        let partial = input + 1.0;
-        let residual = (input + 1.0) * 2.0;
-        black_box(partial + residual)
-    });
-    report("handwritten progressive", || {
-        let mut context = black_box(3.0_f64);
-        let mut stage = 0;
-        let mut total = 0.0;
-        let stop_after = black_box(2_usize);
-        while stage < stop_after {
-            match stage {
-                0 => { context += 1.0; total += context; }
-                1 => { context *= 2.0; total += context; }
-                _ => break,
-            }
-            stage += 1;
-        }
-        black_box(total)
-    });
-    report("score-set 3.1 PartialEvalF64", || {
-        let input = black_box(3.0_f64);
-        black_box(v3.partial(&input) + v3.residual(&input))
-    });
-    report("score-set 3.1 partial only", || {
-        black_box(v3.partial(&black_box(3.0_f64)))
-    });
-    report("score-set 4.0 Static", || {
-        black_box(static_plan.iter(black_box(3.0_f64)).sum::<f64>())
-    });
-    report("score-set 4.0 Static next only", || {
-        black_box(static_plan.iter(black_box(3.0_f64)).next().unwrap_or_default())
-    });
-    report("score-set 4.0 Dynamic", || {
-        black_box(dynamic_plan.iter(black_box(3.0_f64)).sum::<f64>())
-    });
-    report("score-set 4.0 Dynamic next only", || {
-        black_box(dynamic_plan.iter(black_box(3.0_f64)).next().unwrap_or_default())
-    });
-    report("score-set 3.1 runtime partial", || {
-        let input = black_box(3.0_f64);
-        let stop_after = black_box(1_usize);
-        let mut total = 0.0;
-        if stop_after > 0 { total += v3.partial(&input); }
-        black_box(total)
-    });
-    report("score-set 4.0 runtime static", || {
-        let mut evaluation = static_plan.iter(black_box(3.0_f64));
-        let mut total = 0.0;
-        for _ in 0..black_box(1_usize) {
-            let Some(output) = evaluation.next() else { break };
-            total += output;
-        }
-        black_box(total)
-    });
-    report("score-set 4.0 runtime dynamic", || {
-        let mut evaluation = dynamic_plan.iter(black_box(3.0_f64));
-        let mut total = 0.0;
-        for _ in 0..black_box(1_usize) {
-            let Some(output) = evaluation.next() else { break };
-            total += output;
-        }
-        black_box(total)
-    });
+    let old = score_set_v31::metric64(
+        Measurement3,
+        Preference3,
+        score_set_v31::weight64(0.5).unwrap(),
+    );
+    let new = Weighted::new(Metric::new(Measurement, Preference), V01::new(0.5));
+    report("score-set 3.1", || black_box(old.eval(&black_box(3_u64))));
+    report("score-set 5.0", || black_box(new.score(&black_box(3_u64)).get()));
 }
-EOF
+EOF_RUST
 
-cargo run --release --offline --manifest-path "$score_set_bench_tmp/Cargo.toml"
+cargo run --release --manifest-path "$score_set_bench_tmp/Cargo.toml"
