@@ -119,7 +119,7 @@ fn empty_and_single_stage_plans_obey_iterator_contracts() {
 }
 
 #[test]
-fn static_and_dynamic_stages_receive_the_same_immutable_context() {
+fn static_and_dynamic_stages_receive_the_same_context_through_shared_references() {
     use std::cell::RefCell;
 
     struct Context {

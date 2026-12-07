@@ -6,7 +6,7 @@ score_set_bench_tmp=$(mktemp -d)
 trap 'rm -rf "$score_set_bench_tmp"' EXIT
 
 mkdir -p "$score_set_bench_tmp/v4" "$score_set_bench_tmp/src"
-git -C "$repo_root" archive 30cbfa8fc5116f5471e6e649c21de7bb0b16a61b \
+git -C "$repo_root" archive v4.0.0 \
   | tar -x -C "$score_set_bench_tmp/v4"
 
 cat > "$score_set_bench_tmp/Cargo.toml" <<EOF_MANIFEST
@@ -50,6 +50,20 @@ fn report(name: &str, mut run: impl FnMut() -> f64) {
         samples[SAMPLES / 2].as_nanos() as f64 / ITERATIONS as f64,
         black_box(checksum));
 }
+fn dynamic4(count: usize) -> score_set_v4::Evaluator<std::vec::Vec<std::boxed::Box<dyn Fn(&mut f64) -> f64 + Send + Sync>>> {
+    let mut plan = score_set_v4::Evaluator::new_dynamic::<f64, f64>();
+    for stage in 0..count {
+        plan = plan.stage(move |context: &mut f64| *context + stage as f64);
+    }
+    plan
+}
+fn dynamic5(count: usize) -> score_set_v5::Evaluator<std::vec::Vec<std::boxed::Box<dyn Fn(&f64) -> f64 + Send + Sync>>> {
+    let mut plan = score_set_v5::Evaluator::new_dynamic::<f64, f64>();
+    for stage in 0..count {
+        plan = plan.stage(move |context: &f64| *context + stage as f64);
+    }
+    plan
+}
 macro_rules! compare {
     ($count:literal; $($stage:tt),+ $(,)?) => {{
         let v4 = stages4!($($stage),+);
@@ -61,6 +75,23 @@ macro_rules! compare {
             black_box(v4.iter(black_box(3.0_f64)).sum::<f64>()));
         report(concat!("5.0 / ", stringify!($count)), ||
             black_box(v5.cursor(black_box(3.0_f64)).sum::<f64>()));
+        report(concat!("4.0 early / ", stringify!($count)), ||
+            black_box(v4.iter(black_box(3.0_f64)).take(black_box(3)).sum::<f64>()));
+        report(concat!("5.0 early / ", stringify!($count)), ||
+            black_box(v5.cursor(black_box(3.0_f64)).take(black_box(3)).sum::<f64>()));
+        let dynamic_v4 = dynamic4($count);
+        let dynamic_v5 = dynamic5($count);
+        let dynamic_v4_size = std::mem::size_of_val(&dynamic_v4.iter(black_box(3.0_f64)));
+        let dynamic_v5_size = std::mem::size_of_val(&dynamic_v5.cursor(black_box(3.0_f64)));
+        println!("N={} dynamic cursor sizes: 4.0={} B, 5.0={} B", $count, dynamic_v4_size, dynamic_v5_size);
+        report(concat!("4.0 dyn / ", stringify!($count)), ||
+            black_box(dynamic_v4.iter(black_box(3.0_f64)).sum::<f64>()));
+        report(concat!("5.0 dyn / ", stringify!($count)), ||
+            black_box(dynamic_v5.cursor(black_box(3.0_f64)).sum::<f64>()));
+        report(concat!("4.0 dyn early / ", stringify!($count)), ||
+            black_box(dynamic_v4.iter(black_box(3.0_f64)).take(black_box(3)).sum::<f64>()));
+        report(concat!("5.0 dyn early / ", stringify!($count)), ||
+            black_box(dynamic_v5.cursor(black_box(3.0_f64)).take(black_box(3)).sum::<f64>()));
     }};
 }
 fn main() {

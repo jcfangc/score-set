@@ -1,5 +1,15 @@
 # Changelog
 
+## 5.0.1
+
+### Fixed
+
+- Corrected 3.1-to-5.0 migration examples for borrowed Context types and added
+  executable integration coverage for the partial/residual and dynamic cases.
+- Hardened the score-composition microbenchmark against constant folding.
+- Clarified that stages receive Context through a shared reference, which does
+  not rule out interior mutability.
+
 ## 5.0.0
 
 ### Breaking changes
@@ -16,7 +26,7 @@
 
 ### Migration
 
-See [MIGRATION.md](MIGRATION.md) for the 4.x to 5.0 migration guide.
+See [MIGRATION.md](MIGRATION.md) for migration guidance from 3.1 and 4.x.
 
 ## 4.0.0
 

@@ -43,6 +43,11 @@ impl V01 {
     pub const fn into_inner(self) -> f64 {
         self.0
     }
+
+    /// Multiplies two validated unit values, which are closed under `*`.
+    pub(crate) const fn product(self, rhs: Self) -> Self {
+        Self(self.0 * rhs.0)
+    }
 }
 
 impl From<V01> for f64 {

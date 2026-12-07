@@ -3,7 +3,9 @@
 `score-set` provides composable measurements and checked scores alongside a
 lazy progressive evaluator. A `Measure` describes an observation, an `Intent`
 maps that observation to a checked preference, and a `Score` composes them.
-Stages consume a shared immutable Context and return independent outputs.
+Stages receive a shared reference to Context and return independent outputs.
+Context may still use interior mutability, so this API does not promise pure
+stage functions.
 The library is `no_std + alloc`.
 
 ## Compose a score
@@ -41,8 +43,9 @@ normalize multiple scores.
 
 `static_evaluator!` accepts heterogeneous stage expressions, retains their
 concrete closure types, and performs no framework heap allocation. Each stage
-receives the same immutable Context. The plan can be reused across distinct
-input borrow lifetimes.
+receives the same Context through a shared reference. The plan can be reused
+across distinct input borrow lifetimes. A shared reference does not prevent
+interior mutability such as `Cell` or `RefCell`.
 
 ```rust
 use score_set::static_evaluator;
