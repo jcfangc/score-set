@@ -20,6 +20,7 @@ fn v01_is_transparent_and_validates_converted_f64_values() {
         assert_eq!(V01::try_new(value), Err(V01Error));
     }
     assert_eq!(V01::new(0.5_f32).get(), 0.5);
+    assert_eq!(V01::new(0.5_f32).value(), 0.5);
     let converted: f64 = V01::new(1.0).into();
     assert_eq!(converted, 1.0);
 }
