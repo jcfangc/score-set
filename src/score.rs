@@ -49,6 +49,16 @@ impl<M, I> Metric<M, I> {
     pub const fn new(measure: M, intent: I) -> Self {
         Self { measure, intent }
     }
+
+    /// Returns the measurement by shared reference.
+    pub const fn measure(&self) -> &M {
+        &self.measure
+    }
+
+    /// Returns the intent by shared reference.
+    pub const fn intent(&self) -> &I {
+        &self.intent
+    }
 }
 
 impl<C: ?Sized, M, I> Score<C> for Metric<M, I>

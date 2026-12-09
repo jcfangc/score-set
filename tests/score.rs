@@ -33,6 +33,8 @@ impl Intent for LowercasePreference {
 #[test]
 fn metric_type_checks_the_measurement_intent_boundary() {
     let metric = Metric::new(Proportion, LowercasePreference);
+    assert_eq!(core::mem::size_of_val(metric.measure()), 0);
+    assert_eq!(core::mem::size_of_val(metric.intent()), 0);
     assert_eq!(metric.score("abc").get(), 1.0);
     assert!((metric.score("Abc!").get() - 0.5).abs() < f64::EPSILON);
 }
