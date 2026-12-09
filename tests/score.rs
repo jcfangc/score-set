@@ -48,6 +48,8 @@ impl<C: ?Sized> Score<C> for FixedScore {
 fn weighted_wraps_any_score_and_preserves_the_unit_interval() {
     let inner = FixedScore(V01::new(0.8));
     let weighted = Weighted::new(inner, V01::new(0.25));
+    assert_eq!(weighted.inner().0.get(), 0.8);
+    assert_eq!(weighted.weight().get(), 0.25);
     assert_eq!(weighted.score("ignored").get(), 0.2);
     assert!((0.0..=1.0).contains(&weighted.score("ignored").get()));
 }

@@ -74,6 +74,16 @@ impl<S> Weighted<S> {
     pub const fn new(inner: S, weight: V01) -> Self {
         Self { inner, weight }
     }
+
+    /// Returns the wrapped score by shared reference.
+    pub const fn inner(&self) -> &S {
+        &self.inner
+    }
+
+    /// Returns the validated weight.
+    pub const fn weight(&self) -> V01 {
+        self.weight
+    }
 }
 
 impl<C: ?Sized, S: Score<C>> Score<C> for Weighted<S> {
