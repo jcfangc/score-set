@@ -77,7 +77,7 @@ fn main() {
     );
     let new = Weighted::new(Metric::new(Measurement, Preference), V01::new(0.5));
     report("score-set 3.1", || black_box(old.eval(&black_box(3_u64))));
-    report("score-set 5.0", || black_box(new.score(&black_box(3_u64)).get()));
+    report("score-set 5.1", || black_box(new.score(&black_box(3_u64)).value()));
 }
 EOF_RUST
 

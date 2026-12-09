@@ -51,8 +51,8 @@ fn dyn_score_set_migration_accepts_borrowed_context_and_explicit_aggregation() {
         tm: 0.6,
     };
     let evaluator = Evaluator::new_dynamic::<&Candidate, f64>()
-        .stage(|candidate| gc_score(candidate).get())
-        .stage(|candidate| tm_score(candidate).get());
+        .stage(|candidate| gc_score(candidate).value())
+        .stage(|candidate| tm_score(candidate).value());
 
     assert_eq!(evaluator.cursor(&candidate).sum::<f64>(), 1.0);
 }

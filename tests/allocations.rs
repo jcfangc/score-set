@@ -121,7 +121,7 @@ fn creating_and_advancing_evaluations_does_not_allocate() {
     assert_eq!(reused_outputs, [32, 64]);
     assert_eq!(buffer_capacity, 32);
     assert_eq!(reused_context.scratch.borrow().capacity(), 32);
-    assert!((0.0..=1.0).contains(&composed_score.get()));
+    assert!((0.0..=1.0).contains(&composed_score.value()));
     assert_eq!(ALLOCATIONS.load(Ordering::SeqCst), 0);
 
     ALLOCATIONS.store(0, Ordering::SeqCst);
