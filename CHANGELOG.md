@@ -1,9 +1,15 @@
 # Changelog
 
-## 5.0.1
+## 5.1.0
+
+### Added
+
+- Added read-only `Metric::measure()` / `Metric::intent()` and
+  `Weighted::inner()` / `Weighted::weight()` accessors.
+- Added `V01::value()` as the singular counterpart to `Vs01::values()` and
+  deprecated `V01::get()` with a migration note.
 
 ### Fixed
-
 - Corrected 3.1-to-5.0 migration examples for borrowed Context types and added
   executable integration coverage for the partial/residual and dynamic cases.
 - Hardened the score-composition microbenchmark against constant folding.

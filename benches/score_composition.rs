@@ -74,22 +74,22 @@ fn main() {
     let weight = V01::new(0.25);
 
     report("metric + weighted", || {
-        black_box(weighted_metric.score(&black_box(3_u64)).get())
+        black_box(weighted_metric.score(&black_box(3_u64)).value())
     });
     report("weighted fixed score", || {
-        black_box(weighted_fixed.score(&black_box(())).get())
+        black_box(weighted_fixed.score(&black_box(())).value())
     });
     report("weighted runtime score", || {
-        black_box(weighted_runtime.score(&black_box(score)).get())
+        black_box(weighted_runtime.score(&black_box(score)).value())
     });
     report("checked V01 product", || {
         let runtime_weight = black_box(weight);
         let runtime_score = black_box(score);
-        black_box(V01::new(runtime_weight.get() * runtime_score.get()).get())
+        black_box(V01::new(runtime_weight.value() * runtime_score.value()).value())
     });
     report("raw f64 product", || {
         let runtime_weight = black_box(weight);
         let runtime_score = black_box(score);
-        black_box(runtime_weight.get() * runtime_score.get())
+        black_box(runtime_weight.value() * runtime_score.value())
     });
 }

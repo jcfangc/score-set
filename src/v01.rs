@@ -35,6 +35,14 @@ impl V01 {
     }
 
     /// Returns the validated value.
+    pub const fn value(&self) -> f64 {
+        self.0
+    }
+
+    /// Returns the validated value.
+    ///
+    /// Prefer [`value`](Self::value) for symmetry with `Vs01::values`.
+    #[deprecated(since = "5.1.0", note = "use `value()` instead")]
     pub const fn get(&self) -> f64 {
         self.0
     }

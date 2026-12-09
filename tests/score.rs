@@ -33,8 +33,10 @@ impl Intent for LowercasePreference {
 #[test]
 fn metric_type_checks_the_measurement_intent_boundary() {
     let metric = Metric::new(Proportion, LowercasePreference);
-    assert_eq!(metric.score("abc").get(), 1.0);
-    assert!((metric.score("Abc!").get() - 0.5).abs() < f64::EPSILON);
+    assert_eq!(core::mem::size_of_val(metric.measure()), 0);
+    assert_eq!(core::mem::size_of_val(metric.intent()), 0);
+    assert_eq!(metric.score("abc").value(), 1.0);
+    assert!((metric.score("Abc!").value() - 0.5).abs() < f64::EPSILON);
 }
 
 struct FixedScore(V01);
@@ -48,8 +50,10 @@ impl<C: ?Sized> Score<C> for FixedScore {
 fn weighted_wraps_any_score_and_preserves_the_unit_interval() {
     let inner = FixedScore(V01::new(0.8));
     let weighted = Weighted::new(inner, V01::new(0.25));
-    assert_eq!(weighted.score("ignored").get(), 0.2);
-    assert!((0.0..=1.0).contains(&weighted.score("ignored").get()));
+    assert_eq!(weighted.inner().0.value(), 0.8);
+    assert_eq!(weighted.weight().value(), 0.25);
+    assert_eq!(weighted.score("ignored").value(), 0.2);
+    assert!((0.0..=1.0).contains(&weighted.score("ignored").value()));
 }
 
 #[test]
@@ -69,7 +73,7 @@ fn weighted_handles_unit_endpoints_and_floating_point_edges() {
     ] {
         let value = Weighted::new(FixedScore(V01::new(score)), V01::new(weight))
             .score(&())
-            .get();
+            .value();
         assert_eq!(value.to_bits(), (weight * score).to_bits());
         assert!((0.0..=1.0).contains(&value));
     }
@@ -91,7 +95,7 @@ fn weighted_is_closed_over_deterministic_random_unit_values() {
 
         let result = Weighted::new(FixedScore(V01::new(score)), V01::new(weight))
             .score(&())
-            .get();
+            .value();
         assert_eq!(result.to_bits(), (weight * score).to_bits());
         assert!((0.0..=1.0).contains(&result));
     }
@@ -103,7 +107,7 @@ fn nested_weighted_composition_scales_recursively() {
         Weighted::new(FixedScore(V01::new(0.8)), V01::new(0.5)),
         V01::new(0.25),
     );
-    assert_eq!(score.score(&()).get(), 0.1);
+    assert_eq!(score.score(&()).value(), 0.1);
 }
 
 struct OwnedMeasurement(String);
@@ -147,7 +151,7 @@ fn non_copy_measurement_output_moves_once_into_non_send_sync_intent() {
         },
     );
 
-    assert_eq!(metric.score(&()).get(), 0.6);
+    assert_eq!(metric.score(&()).value(), 0.6);
     assert_eq!(measure_calls.get(), 1);
     assert_eq!(intent_calls.get(), 1);
 }

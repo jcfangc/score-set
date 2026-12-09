@@ -80,8 +80,8 @@ aggregate explicitly with standard Iterator methods:
 
 ```rust
 let evaluator = score_set::Evaluator::new_dynamic::<&Candidate, f64>()
-    .stage(|candidate| gc_score(*candidate).get())
-    .stage(|candidate| tm_score(*candidate).get());
+    .stage(|candidate| gc_score(*candidate).value())
+    .stage(|candidate| tm_score(*candidate).value());
 let total = evaluator.cursor(&candidate).sum::<f64>();
 ```
 

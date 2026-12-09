@@ -32,7 +32,7 @@ impl Intent for PreferShortText {
 
 let shortness = Metric::new(TextLength, PreferShortText);
 let weighted = Weighted::new(shortness, V01::new(0.5));
-assert!(weighted.score(&String::from("hello")).get() > 0.0);
+assert!(weighted.score(&String::from("hello")).value() > 0.0);
 ```
 
 The association `Intent<Input = Measure::Output>` is checked at compile time.
@@ -99,7 +99,7 @@ does not manage mutable workspaces or schedule concurrent tasks.
 use score_set::V01;
 
 let weight = V01::try_new(0.75_f32)?;
-assert_eq!(weight.get(), 0.75);
+assert_eq!(weight.value(), 0.75);
 # Ok::<(), score_set::V01Error>(())
 ```
 

@@ -49,6 +49,16 @@ impl<M, I> Metric<M, I> {
     pub const fn new(measure: M, intent: I) -> Self {
         Self { measure, intent }
     }
+
+    /// Returns the measurement by shared reference.
+    pub const fn measure(&self) -> &M {
+        &self.measure
+    }
+
+    /// Returns the intent by shared reference.
+    pub const fn intent(&self) -> &I {
+        &self.intent
+    }
 }
 
 impl<C: ?Sized, M, I> Score<C> for Metric<M, I>
@@ -73,6 +83,16 @@ impl<S> Weighted<S> {
     /// Creates a weighted score.
     pub const fn new(inner: S, weight: V01) -> Self {
         Self { inner, weight }
+    }
+
+    /// Returns the wrapped score by shared reference.
+    pub const fn inner(&self) -> &S {
+        &self.inner
+    }
+
+    /// Returns the validated weight.
+    pub const fn weight(&self) -> V01 {
+        self.weight
     }
 }
 
