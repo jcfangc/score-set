@@ -7,7 +7,8 @@ extern crate alloc;
 
 fn main() {
     let adjustment = 5;
-    let stages: Vec<Box<dyn Fn(&i64) -> i64 + Send + Sync>> = vec![
+    type Stage = dyn Fn(&i64) -> i64 + Send + Sync;
+    let stages: Vec<Box<Stage>> = vec![
         Box::new(move |context: &i64| *context + adjustment),
         Box::new(|context: &i64| *context * 2),
     ];

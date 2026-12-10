@@ -3,6 +3,8 @@ use core::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use score_set::{Evaluator, Intent, Measure, Metric, Score, V01, Vs01, Weighted, static_evaluator};
 use std::alloc::{GlobalAlloc, Layout, System};
 
+type DynamicStages<C, O> = Vec<Box<dyn Fn(&C) -> O + Send + Sync>>;
+
 struct CountingAllocator;
 
 static TRACKING: AtomicBool = AtomicBool::new(false);
@@ -62,7 +64,7 @@ fn creating_and_advancing_evaluations_does_not_allocate() {
         |context: &usize| *context + 1,
         |context: &usize| *context + 2,
     ));
-    let dynamic_stages: Vec<Box<dyn Fn(&usize) -> usize + Send + Sync>> = vec![
+    let dynamic_stages: DynamicStages<usize, usize> = vec![
         Box::new(|context: &usize| *context + 1),
         Box::new(|context: &usize| *context + 2),
     ];
