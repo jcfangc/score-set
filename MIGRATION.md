@@ -1,4 +1,4 @@
-# Migrating to 5.0
+# Migrating to 5.0 and 6.0
 
 Version 5 restores typed score composition and changes evaluator stages to
 receive Context through a shared reference. This is a breaking API release;
@@ -79,9 +79,12 @@ Use a dynamic evaluator when runtime configuration selects the stages, then
 aggregate explicitly with standard Iterator methods:
 
 ```rust
-let evaluator = score_set::Evaluator::new_dynamic::<&Candidate, f64>()
-    .stage(|candidate| gc_score(*candidate).value())
-    .stage(|candidate| tm_score(*candidate).value());
+type Stage = dyn for<'a> Fn(&&'a Candidate) -> f64 + Send + Sync;
+let stages: Vec<Box<Stage>> = vec![
+    Box::new(|candidate| gc_score(candidate).value()),
+    Box::new(|candidate| tm_score(candidate).value()),
+];
+let evaluator = score_set::Evaluator::from_dynamic(stages);
 let total = evaluator.cursor(&candidate).sum::<f64>();
 ```
 
@@ -114,6 +117,23 @@ let metric = score_set::Metric::new(Length, Preference);
 let weighted = score_set::Weighted::new(metric, score_set::V01::new(0.5));
 let score = score_set::Score::score(&weighted, &String::from("example"));
 ```
+
+## From 5.x to 6.0: prepare dynamic stages before constructing the evaluator
+
+Replace `Evaluator::new_dynamic::<C, O>().stage(...)` with an explicitly typed
+`Vec<Box<dyn Fn(&C) -> O + Send + Sync>>`, then pass it to
+`Evaluator::from_dynamic(stages)`. For a borrowed Context whose inner input
+lifetime varies per cursor, make the stage trait object higher-ranked:
+
+```rust
+struct BorrowedContext<'a> { input: &'a str }
+type Stage = dyn for<'a> Fn(&BorrowedContext<'a>) -> usize + Send + Sync;
+let stages: Vec<Box<Stage>> = vec![Box::new(|context| context.input.len())];
+let evaluator = score_set::Evaluator::from_dynamic(stages);
+```
+
+The caller now owns stage boxing, ordering, and runtime assembly. The evaluator
+continues to share the stage plan and lazily run one stage per iterator step.
 
 The `Intent::Input = Measure::Output` equality is checked at compile time.
 Implementations of measurements and evaluation preferences remain application

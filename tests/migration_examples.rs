@@ -50,9 +50,12 @@ fn dyn_score_set_migration_accepts_borrowed_context_and_explicit_aggregation() {
         gc: 0.4,
         tm: 0.6,
     };
-    let evaluator = Evaluator::new_dynamic::<&Candidate, f64>()
-        .stage(|candidate| gc_score(candidate).value())
-        .stage(|candidate| tm_score(candidate).value());
+    type Stage = dyn for<'a> Fn(&&'a Candidate) -> f64 + Send + Sync;
+    let stages: Vec<Box<Stage>> = vec![
+        Box::new(|candidate| gc_score(candidate).value()),
+        Box::new(|candidate| tm_score(candidate).value()),
+    ];
+    let evaluator = Evaluator::from_dynamic(stages);
 
     assert_eq!(evaluator.cursor(&candidate).sum::<f64>(), 1.0);
 }

@@ -62,9 +62,11 @@ fn creating_and_advancing_evaluations_does_not_allocate() {
         |context: &usize| *context + 1,
         |context: &usize| *context + 2,
     ));
-    let dynamic_plan = Evaluator::new_dynamic::<usize, usize>()
-        .stage(|context: &usize| *context + 1)
-        .stage(|context: &usize| *context + 2);
+    let dynamic_stages: Vec<Box<dyn Fn(&usize) -> usize + Send + Sync>> = vec![
+        Box::new(|context: &usize| *context + 1),
+        Box::new(|context: &usize| *context + 2),
+    ];
+    let dynamic_plan = Evaluator::from_dynamic(dynamic_stages);
     let buffer_plan = static_evaluator!((
         |context: &ReusableContext| {
             let mut scratch = context.scratch.borrow_mut();

@@ -14,6 +14,14 @@ macro_rules! repeated_static_plan {
     };
 }
 
+macro_rules! dynamic_plan {
+    ($context:ty, $output:ty; $($stage:expr),* $(,)?) => {{
+        let stages: Vec<Box<dyn Fn(&$context) -> $output + Send + Sync + '_>> =
+            vec![$(Box::new($stage)),*];
+        Evaluator::from_dynamic(stages)
+    }};
+}
+
 #[test]
 fn static_cursor_is_lazy_ordered_and_has_exact_remaining_length() {
     use std::cell::RefCell;
@@ -86,9 +94,10 @@ fn panic_advances_cursor_before_calling_the_stage() {
 fn dynamic_panic_keeps_iterator_progress_consistent() {
     use std::panic::{AssertUnwindSafe, catch_unwind};
 
-    let evaluator = Evaluator::new_dynamic::<(), usize>()
-        .stage(|_: &()| -> usize { panic!("dynamic stage panic") })
-        .stage(|_: &()| 42);
+    let evaluator = dynamic_plan!((), usize;
+        |_: &()| -> usize { panic!("dynamic stage panic") },
+        |_: &()| 42,
+    );
     let mut cursor = evaluator.cursor(());
     assert!(catch_unwind(AssertUnwindSafe(|| cursor.next())).is_err());
     assert_eq!(cursor.stage_num(), 1);
@@ -108,7 +117,7 @@ fn empty_and_single_stage_plans_obey_iterator_contracts() {
     fn assert_fused<I: FusedIterator>(_: &I) {}
     assert_fused(&cursor);
 
-    let dynamic_empty = Evaluator::new_dynamic::<(), ()>();
+    let dynamic_empty = dynamic_plan!((), (););
     assert_eq!(dynamic_empty.cursor(()).next(), None);
 
     let single = static_evaluator!((|ctx: &usize| *ctx + 1,));
@@ -140,19 +149,20 @@ fn static_and_dynamic_stages_receive_the_same_context_through_shared_references(
             ctx.value - 1
         },
     ));
-    let dynamic_plan = Evaluator::new_dynamic::<Context, i32>()
-        .stage(|ctx: &Context| {
+    let dynamic_plan = dynamic_plan!(Context, i32;
+        |ctx: &Context| {
             ctx.trace.borrow_mut().push(0);
             ctx.value + 2
-        })
-        .stage(|ctx: &Context| {
+        },
+        |ctx: &Context| {
             ctx.trace.borrow_mut().push(1);
             ctx.value * 3
-        })
-        .stage(|ctx: &Context| {
+        },
+        |ctx: &Context| {
             ctx.trace.borrow_mut().push(2);
             ctx.value - 1
-        });
+        },
+    );
 
     let static_context = Context {
         value: 7,
@@ -179,20 +189,33 @@ fn static_and_dynamic_stages_receive_the_same_context_through_shared_references(
 fn dynamic_stages_can_borrow_configuration_and_context_can_borrow_data() {
     let input = String::from("borrowed dynamic context");
     let bias = String::from("bias");
-    let evaluator = Evaluator::new_dynamic::<BorrowedContext<'_>, usize>()
-        .stage(|context: &BorrowedContext<'_>| context.text.len() + bias.len());
+    type BorrowedStage<'s> = dyn for<'a> Fn(&BorrowedContext<'a>) -> usize + Send + Sync + 's;
+    let stages: Vec<Box<BorrowedStage<'_>>> = vec![Box::new(|context: &BorrowedContext<'_>| {
+        context.text.len() + bias.len()
+    })];
+    let evaluator = Evaluator::from_dynamic(stages);
     assert_eq!(
         evaluator.cursor(BorrowedContext { text: &input }).next(),
         Some(input.len() + bias.len())
     );
+
+    let first = String::from("short");
+    let first_cursor = evaluator.cursor(BorrowedContext { text: &first });
+    {
+        let second = String::from("a longer second input");
+        let mut second_cursor = evaluator.cursor(BorrowedContext { text: &second });
+        assert_eq!(second_cursor.next(), Some(second.len() + bias.len()));
+        assert_eq!(second_cursor.next(), None);
+    }
+    assert_eq!(first_cursor.collect::<Vec<_>>(), [first.len() + bias.len()]);
 }
 
 #[test]
 fn dynamic_context_and_output_need_not_be_send_or_sync() {
     use std::rc::Rc;
 
-    let evaluator = Evaluator::new_dynamic::<Rc<usize>, Rc<usize>>()
-        .stage(|context: &Rc<usize>| Rc::new(**context + 1));
+    let evaluator =
+        dynamic_plan!(Rc<usize>, Rc<usize>; |context: &Rc<usize>| Rc::new(**context + 1));
     let input = Rc::new(8);
     let output = evaluator.cursor(input.clone()).next().unwrap();
     assert_eq!(*output, 9);
@@ -249,10 +272,13 @@ fn option_and_result_outputs_are_ordinary_values() {
 #[test]
 fn dynamic_stage_counts_and_early_consumption_are_independent() {
     for stage_count in [0, 1, 2, 8, 17, 64] {
-        let mut evaluator = Evaluator::new_dynamic::<usize, usize>();
-        for increment in 0..stage_count {
-            evaluator = evaluator.stage(move |context: &usize| *context + increment + 1);
-        }
+        let stages: Vec<Box<dyn Fn(&usize) -> usize + Send + Sync>> = (0..stage_count)
+            .map(|increment| {
+                Box::new(move |context: &usize| *context + increment + 1)
+                    as Box<dyn Fn(&usize) -> usize + Send + Sync>
+            })
+            .collect();
+        let evaluator = Evaluator::from_dynamic(stages);
 
         for requested_count in [0, 1, stage_count / 2, stage_count] {
             let consume_count = requested_count.min(stage_count);
@@ -266,20 +292,27 @@ fn dynamic_stage_counts_and_early_consumption_are_independent() {
 }
 
 #[test]
-fn dynamic_evaluator_can_add_stages_after_a_cursor_is_dropped() {
-    let evaluator = Evaluator::new_dynamic::<usize, usize>().stage(|context: &usize| *context + 1);
-    {
-        let mut cursor = evaluator.cursor(4);
-        assert_eq!(cursor.next(), Some(5));
-    }
-    let evaluator = evaluator.stage(|context: &usize| *context + 2);
-    assert_eq!(evaluator.cursor(4).collect::<Vec<_>>(), [5, 6]);
+fn dynamic_evaluator_uses_user_prepared_runtime_stage_sequence() {
+    let stage_count = if cfg!(debug_assertions) { 2 } else { 3 };
+    let stages: Vec<Box<dyn Fn(&usize) -> usize + Send + Sync>> = (0..stage_count)
+        .map(|increment| {
+            Box::new(move |context: &usize| *context + increment + 1)
+                as Box<dyn Fn(&usize) -> usize + Send + Sync>
+        })
+        .collect();
+    let evaluator = Evaluator::from_dynamic(stages);
+    assert_eq!(
+        evaluator.cursor(4).collect::<Vec<_>>(),
+        (5..5 + stage_count).collect::<Vec<_>>()
+    );
 }
 
 #[test]
 fn evaluator_can_return_output_borrowing_independent_configuration() {
     let label = String::from("borrowed output");
-    let evaluator = Evaluator::new_dynamic::<(), &'_ str>().stage(|_: &()| label.as_str());
+    type Stage<'s> = dyn Fn(&()) -> &'s str + Send + Sync + 's;
+    let stages: Vec<Box<Stage<'_>>> = vec![Box::new(|_: &()| label.as_str())];
+    let evaluator = Evaluator::from_dynamic(stages);
     assert_eq!(evaluator.cursor(()).next(), Some("borrowed output"));
 }
 
@@ -303,11 +336,13 @@ fn static_macro_supports_empty_and_more_than_sixty_four_stages() {
         core::mem::size_of_val(&repeated_static_plan!(0).cursor(0))
     );
 
-    let dynamic_empty = Evaluator::new_dynamic::<usize, usize>();
-    let dynamic_many = Evaluator::new_dynamic::<usize, usize>()
-        .stage(|context: &usize| *context + 1)
-        .stage(|context: &usize| *context + 2)
-        .stage(|context: &usize| *context + 3);
+    let dynamic_empty =
+        Evaluator::from_dynamic(Vec::<Box<dyn Fn(&usize) -> usize + Send + Sync>>::new());
+    let dynamic_many = dynamic_plan!(usize, usize;
+        |context: &usize| *context + 1,
+        |context: &usize| *context + 2,
+        |context: &usize| *context + 3,
+    );
     assert_eq!(
         core::mem::size_of_val(&dynamic_empty.cursor(0)),
         core::mem::size_of_val(&dynamic_many.cursor(0))
@@ -423,8 +458,8 @@ fn dynamic_output_ownership_and_drop_are_independent_of_the_cursor() {
     let drops = Arc::new(AtomicUsize::new(0));
     let calls = Arc::new(AtomicUsize::new(0));
     let escaped = {
-        let plan = Evaluator::new_dynamic::<(), TrackedOutput>()
-            .stage({
+        let stages: Vec<Box<dyn Fn(&()) -> TrackedOutput + Send + Sync>> = vec![
+            Box::new({
                 let drops = Arc::clone(&drops);
                 let calls = Arc::clone(&calls);
                 move |_: &()| {
@@ -434,8 +469,8 @@ fn dynamic_output_ownership_and_drop_are_independent_of_the_cursor() {
                         drops: Arc::clone(&drops),
                     }
                 }
-            })
-            .stage({
+            }),
+            Box::new({
                 let drops = Arc::clone(&drops);
                 let calls = Arc::clone(&calls);
                 move |_: &()| {
@@ -445,7 +480,9 @@ fn dynamic_output_ownership_and_drop_are_independent_of_the_cursor() {
                         drops: Arc::clone(&drops),
                     }
                 }
-            });
+            }),
+        ];
+        let plan = Evaluator::from_dynamic(stages);
         let mut cursor = plan.cursor(());
         assert_eq!(calls.load(Ordering::SeqCst), 0);
         cursor.next().unwrap()
@@ -516,15 +553,17 @@ fn one_dynamic_evaluator_can_run_independent_cursors_concurrently() {
         id: usize,
         scratch: RefCell<Vec<usize>>,
     }
-    let evaluator = Evaluator::new_dynamic::<Work, usize>()
-        .stage(|context: &Work| {
+    let stages: Vec<Box<dyn Fn(&Work) -> usize + Send + Sync>> = vec![
+        Box::new(|context: &Work| {
             context.scratch.borrow_mut().push(context.id + 10);
             context.scratch.borrow()[1]
-        })
-        .stage(|context: &Work| {
+        }),
+        Box::new(|context: &Work| {
             context.scratch.borrow_mut().push(context.id + 20);
             context.scratch.borrow().iter().sum::<usize>()
-        });
+        }),
+    ];
+    let evaluator = Evaluator::from_dynamic(stages);
     const THREADS: usize = 4;
     let barrier = Arc::new(Barrier::new(THREADS));
     let results = std::thread::scope(|scope| {
@@ -557,6 +596,40 @@ fn one_dynamic_evaluator_can_run_independent_cursors_concurrently() {
 }
 
 #[test]
+fn one_dynamic_evaluator_serves_borrowed_inputs_across_threads() {
+    use std::sync::{Arc, Barrier};
+
+    type TextStage = dyn for<'a> Fn(&BorrowedContext<'a>) -> usize + Send + Sync;
+    let stages: Vec<Box<TextStage>> = vec![
+        Box::new(|context| context.text.len()),
+        Box::new(|context| context.text.bytes().filter(|byte| *byte == b'a').count()),
+    ];
+    let evaluator = Evaluator::from_dynamic(stages);
+    const THREADS: usize = 4;
+    let barrier = Arc::new(Barrier::new(THREADS));
+
+    std::thread::scope(|scope| {
+        let handles = (0..THREADS)
+            .map(|index| {
+                let barrier = Arc::clone(&barrier);
+                let evaluator = &evaluator;
+                scope.spawn(move || {
+                    let input = format!("{} apples", "a".repeat(index + 1));
+                    let mut cursor = evaluator.cursor(BorrowedContext { text: &input });
+                    barrier.wait();
+                    assert_eq!(cursor.next(), Some(input.len()));
+                    assert_eq!(cursor.next(), Some(index + 2));
+                    assert_eq!(cursor.next(), None);
+                })
+            })
+            .collect::<Vec<_>>();
+        for handle in handles {
+            handle.join().unwrap();
+        }
+    });
+}
+
+#[test]
 fn dynamic_cursor_operations_match_a_deterministic_reference_machine() {
     struct Rng(u64);
     impl Rng {
@@ -573,13 +646,18 @@ fn dynamic_cursor_operations_match_a_deterministic_reference_machine() {
         let increments = (0..stage_count)
             .map(|_| (rng.next() % 7) as usize)
             .collect::<Vec<_>>();
-        let mut evaluator = Evaluator::new_dynamic::<Cell<usize>, (usize, usize)>();
-        for (index, increment) in increments.iter().copied().enumerate() {
-            evaluator = evaluator.stage(move |context: &Cell<usize>| {
-                context.set(context.get() + increment);
-                (index, context.get())
-            });
-        }
+        let stages: Vec<Box<dyn Fn(&Cell<usize>) -> (usize, usize) + Send + Sync>> = increments
+            .iter()
+            .copied()
+            .enumerate()
+            .map(|(index, increment)| {
+                Box::new(move |context: &Cell<usize>| {
+                    context.set(context.get() + increment);
+                    (index, context.get())
+                }) as Box<dyn Fn(&Cell<usize>) -> (usize, usize) + Send + Sync>
+            })
+            .collect();
+        let evaluator = Evaluator::from_dynamic(stages);
 
         for _ in 0..8 {
             let mut expected_context = (rng.next() % 100) as usize;
@@ -667,11 +745,12 @@ fn static_and_dynamic_plans_have_constant_sized_cursor_state() {
         core::mem::size_of_val(&static_large.cursor(0))
     );
 
-    let dynamic_small = Evaluator::new_dynamic::<usize, usize>().stage(|n: &usize| *n);
-    let dynamic_large = Evaluator::new_dynamic::<usize, usize>()
-        .stage(|n: &usize| *n)
-        .stage(|n: &usize| *n)
-        .stage(|n: &usize| *n);
+    let dynamic_small = dynamic_plan!(usize, usize; |n: &usize| *n);
+    let dynamic_large = dynamic_plan!(usize, usize;
+        |n: &usize| *n,
+        |n: &usize| *n,
+        |n: &usize| *n,
+    );
     assert_eq!(
         core::mem::size_of_val(&dynamic_small.cursor(0)),
         core::mem::size_of_val(&dynamic_large.cursor(0))
