@@ -1,8 +1,6 @@
 use alloc::{boxed::Box, vec::Vec};
 use core::{iter::FusedIterator, marker::PhantomData};
 
-type DynamicStage<'s, C, O> = dyn Fn(&C) -> O + Send + Sync + 's;
-
 /// A reusable evaluation plan. Each cursor borrows the shared stage storage.
 pub struct Evaluator<S> {
     stages: S,
@@ -30,44 +28,29 @@ pub fn from_static<S>(stages: S) -> Evaluator<S> {
 }
 
 impl Evaluator<()> {
-    /// Creates an empty dynamically dispatched evaluator.
+    /// Creates a dynamically dispatched evaluator from pre-boxed stages.
     ///
-    /// Stages require `Send + Sync`, but Context and Output do not:
+    /// Each stage must implement `Send + Sync`; Context and Output are not
+    /// otherwise restricted. Higher-ranked trait objects can be used to let a
+    /// single plan accept contexts containing different input lifetimes.
+    ///
+    /// A stage that captures non-thread-safe state is rejected:
     ///
     /// ```compile_fail
     /// use score_set::Evaluator;
     /// use std::rc::Rc;
+    ///
     /// let capture = Rc::new(());
-    /// let stage = move |_: &()| assert_eq!(Rc::strong_count(&capture), 1);
-    /// let _ = Evaluator::new_dynamic::<(), ()>().stage(stage);
+    /// let stages = vec![Box::new(move |_: &()| {
+    ///     Rc::strong_count(&capture);
+    /// })];
+    /// let _ = Evaluator::from_dynamic(stages);
     /// ```
-    pub fn new_dynamic<'s, C, O>() -> Evaluator<Vec<Box<DynamicStage<'s, C, O>>>>
+    pub fn from_dynamic<F>(stages: Vec<Box<F>>) -> Evaluator<Vec<Box<F>>>
     where
-        O: 's,
+        F: Send + Sync + ?Sized,
     {
-        Evaluator { stages: Vec::new() }
-    }
-}
-
-impl<'s, C, O: 's> Evaluator<Vec<Box<DynamicStage<'s, C, O>>>> {
-    /// Adds a dynamic stage, consuming and returning this evaluator.
-    ///
-    /// The evaluator cannot be extended while an `EvaluatorCursor` borrows it:
-    ///
-    /// ```compile_fail
-    /// use score_set::Evaluator;
-    /// let evaluator = Evaluator::new_dynamic::<usize, usize>()
-    ///     .stage(|context: &usize| *context);
-    /// let cursor = evaluator.cursor(0);
-    /// let _evaluator = evaluator.stage(|context: &usize| *context + 1);
-    /// drop(cursor);
-    /// ```
-    pub fn stage<G>(mut self, stage: G) -> Self
-    where
-        G: Fn(&C) -> O + Send + Sync + 's,
-    {
-        self.stages.push(Box::new(stage));
-        self
+        Evaluator { stages }
     }
 }
 
@@ -147,7 +130,10 @@ impl<C, O> StageStorage<C, O> for () {
     }
 }
 
-impl<C, O> StageStorage<C, O> for Vec<Box<dyn Fn(&C) -> O + Send + Sync + '_>> {
+impl<C, O, F> StageStorage<C, O> for Vec<Box<F>>
+where
+    F: Fn(&C) -> O + Send + Sync + ?Sized,
+{
     fn len(&self) -> usize {
         Vec::len(self)
     }

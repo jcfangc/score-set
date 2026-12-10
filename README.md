@@ -71,8 +71,9 @@ Iterator methods such as `map`, `fold`, `take`, `collect`, or `last`.
 ## Dynamic evaluator
 
 Dynamic evaluators accept heterogeneous closures selected at runtime and
-require each stage to implement `Fn + Send + Sync`. Allocation occurs as
-stages are added; cursor creation and advancement do not allocate. Context and
+require each stage to implement `Fn + Send + Sync`. The caller boxes and orders
+stages in a container before constructing the evaluator; cursor creation and
+advancement do not allocate. Context and
 Output do not need `Send`, `Sync`, `Clone`, or `'static` unless the caller's
 own usage requires it.
 
@@ -80,9 +81,11 @@ own usage requires it.
 use score_set::Evaluator;
 
 let offset = 4;
-let evaluator = Evaluator::new_dynamic::<i32, i32>()
-    .stage(move |value: &i32| *value + offset)
-    .stage(|value: &i32| *value * 2);
+let stages: Vec<Box<dyn Fn(&i32) -> i32 + Send + Sync>> = vec![
+    Box::new(move |value: &i32| *value + offset),
+    Box::new(|value: &i32| *value * 2),
+];
+let evaluator = Evaluator::from_dynamic(stages);
 
 assert_eq!(evaluator.cursor(1).collect::<Vec<_>>(), [5, 2]);
 ```

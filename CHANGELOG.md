@@ -1,5 +1,14 @@
 # Changelog
 
+## 6.0.0 (unreleased)
+
+### Breaking changes
+
+- Replaced `Evaluator::new_dynamic` and `.stage()` with
+  `Evaluator::from_dynamic(Vec<Box<F>>)`. Callers now prepare and order the
+  boxed stages; HRTB stage objects can serve borrowed Contexts with varying
+  input lifetimes.
+
 ## 5.1.0
 
 ### Added

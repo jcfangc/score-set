@@ -22,14 +22,14 @@ dependencies = [
 
 [[package]]
 name = "score-set"
-version = "5.0.0"
+version = "6.0.0"
 dependencies = [
  "score-set-macros",
 ]
 
 [[package]]
 name = "score-set-macros"
-version = "5.0.0"
+version = "6.0.0"
 dependencies = [
  "proc-macro2",
  "quote",
