@@ -2,6 +2,12 @@
 
 ## 6.0.0 (unreleased)
 
+### Changed
+
+- Defined and documented the public `Measure`, `Intent`, `Score`, and
+  `StageStorage` traits in `score_set::traits`; the static evaluator macro now
+  implements `score_set::traits::StageStorage`.
+
 ### Breaking changes
 
 - Replaced `Evaluator::new_dynamic` and `.stage()` with

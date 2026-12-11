@@ -39,9 +39,10 @@ Context and Output have no unconditional thread or ownership bounds. If users
 need scratch state, they can put it in Context and opt into interior
 mutability. The crate does not manage workspaces, concurrency, or scheduling.
 
-The hidden `StageStorage` and `from_static` hooks are public only because
-procedural macro expansion occurs in a downstream crate. They are implementation
-support rather than stable user-facing APIs.
+The public traits are defined together in `traits.rs` and exported through
+`score_set::traits`. `StageStorage` is a documented part of that API because
+the static evaluator macro implements it in the downstream crate. The hidden
+`Evaluator::from_static` constructor remains only as support for that macro.
 
 ## Numeric invariants
 

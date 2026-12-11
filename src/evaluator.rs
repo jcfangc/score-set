@@ -1,3 +1,4 @@
+use crate::traits::StageStorage;
 use alloc::{boxed::Box, vec::Vec};
 use core::{iter::FusedIterator, marker::PhantomData};
 
@@ -107,18 +108,6 @@ where
 
 impl<S, C, O> ExactSizeIterator for EvaluatorCursor<'_, S, C, O> where S: StageStorage<C, O> {}
 impl<S, C, O> FusedIterator for EvaluatorCursor<'_, S, C, O> where S: StageStorage<C, O> {}
-
-/// Internal dispatch contract used by the evaluator and generated static plans.
-///
-/// Implementations must keep `len()` stable for the lifetime of a cursor and
-/// accept every index smaller than that length. This hidden contract allows
-/// generated code in downstream crates to participate in dispatch.
-#[doc(hidden)]
-#[allow(clippy::len_without_is_empty)]
-pub trait StageStorage<C, O> {
-    fn len(&self) -> usize;
-    fn call_at(&self, index: usize, context: &C) -> O;
-}
 
 impl<C, O> StageStorage<C, O> for () {
     fn len(&self) -> usize {

@@ -6,20 +6,14 @@ extern crate alloc;
 
 mod evaluator;
 mod score;
+pub mod traits;
 mod v01;
 mod vs01;
 
 pub use evaluator::{Evaluator, EvaluatorCursor};
-pub use score::{Intent, Measure, Metric, Score, Weighted};
+pub use score::{Metric, Weighted};
 pub use v01::{V01, V01Error};
 pub use vs01::{Vs01, Vs01Error};
-
-#[doc(hidden)]
-/// Evaluator implementation details required by generated static plans.
-/// This is not a stable user API.
-pub mod __evaluator_support {
-    pub use crate::evaluator::StageStorage;
-}
 
 #[doc(hidden)]
 /// Proc-macro entry points; not a stable user API.

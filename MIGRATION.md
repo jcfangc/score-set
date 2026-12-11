@@ -22,7 +22,8 @@ The 5.0 score layer keeps the useful composition boundary from 3.1, but returns
 For example, a 3.1 `metric64` pipeline becomes:
 
 ```rust
-use score_set::{Intent, Measure, Metric, Score, V01, Weighted};
+use score_set::traits::{Intent, Measure, Score};
+use score_set::{Metric, V01, Weighted};
 
 struct Length;
 impl Measure<str> for Length {
@@ -100,13 +101,13 @@ application's mapping from that observation to `V01`, then combine them with
 
 ```rust
 struct Length;
-impl score_set::Measure<String> for Length {
+impl score_set::traits::Measure<String> for Length {
     type Output = usize;
     fn measure(&self, context: &String) -> usize { context.len() }
 }
 
 struct Preference;
-impl score_set::Intent for Preference {
+impl score_set::traits::Intent for Preference {
     type Input = usize;
     fn evaluate(&self, value: usize) -> score_set::V01 {
         score_set::V01::new((value as f64 / 100.0).min(1.0))
@@ -115,7 +116,7 @@ impl score_set::Intent for Preference {
 
 let metric = score_set::Metric::new(Length, Preference);
 let weighted = score_set::Weighted::new(metric, score_set::V01::new(0.5));
-let score = score_set::Score::score(&weighted, &String::from("example"));
+let score = score_set::traits::Score::score(&weighted, &String::from("example"));
 ```
 
 ## From 5.x to 6.0: prepare dynamic stages before constructing the evaluator

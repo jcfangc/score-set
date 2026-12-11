@@ -1,6 +1,7 @@
 use core::cell::RefCell;
 use core::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use score_set::{Evaluator, Intent, Measure, Metric, Score, V01, Vs01, Weighted, static_evaluator};
+use score_set::traits::{Intent, Measure, Score};
+use score_set::{Evaluator, Metric, V01, Vs01, Weighted, static_evaluator};
 use std::alloc::{GlobalAlloc, Layout, System};
 
 type DynamicStages<C, O> = Vec<Box<dyn Fn(&C) -> O + Send + Sync>>;

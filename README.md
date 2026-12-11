@@ -7,6 +7,7 @@ Stages receive a shared reference to Context and return independent outputs.
 Context may still use interior mutability, so this API does not promise pure
 stage functions.
 The library is `no_std + alloc`.
+Public traits are grouped under `score_set::traits`.
 
 ## Compose a score
 
@@ -14,7 +15,8 @@ The library defines no domain-specific measurement or preference function;
 applications provide those implementations:
 
 ```rust
-use score_set::{Intent, Measure, Metric, Score, V01, Weighted};
+use score_set::traits::{Intent, Measure, Score};
+use score_set::{Metric, V01, Weighted};
 
 struct TextLength;
 impl Measure<String> for TextLength {

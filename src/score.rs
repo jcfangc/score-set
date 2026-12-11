@@ -1,30 +1,15 @@
-use crate::V01;
-
-/// Measures an objective value from a Context.
-pub trait Measure<C: ?Sized> {
-    type Output;
-
-    fn measure(&self, context: &C) -> Self::Output;
-}
-
-/// Applies an application's evaluation preference to a measured value.
-pub trait Intent {
-    type Input;
-
-    fn evaluate(&self, value: Self::Input) -> V01;
-}
-
-/// Produces a checked score for a Context.
-pub trait Score<C: ?Sized> {
-    fn score(&self, context: &C) -> V01;
-}
+use crate::{
+    V01,
+    traits::{Intent, Measure, Score},
+};
 
 /// Combines an objective measurement with an evaluation intent.
 ///
 /// The `Intent::Input` type must exactly match the measure's output:
 ///
 /// ```compile_fail
-/// use score_set::{Intent, Measure, Metric, Score, V01};
+/// use score_set::traits::{Intent, Measure, Score};
+/// use score_set::{Metric, V01};
 /// struct MeasureNumber;
 /// impl Measure<()> for MeasureNumber {
 ///     type Output = usize;

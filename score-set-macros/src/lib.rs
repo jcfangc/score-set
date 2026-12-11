@@ -51,7 +51,7 @@ pub fn static_evaluator(input: TokenStream) -> TokenStream {
 
     quote!({
         struct __ScoreSetStaticStages<#(#generics),*>( ( #(#generics,)* ) );
-        impl<__Context, __Output, #(#generics),*> #root::__evaluator_support::StageStorage<__Context, __Output>
+        impl<__Context, __Output, #(#generics),*> #root::traits::StageStorage<__Context, __Output>
             for __ScoreSetStaticStages<#(#generics),*>
         where
             #(#generics: ::core::ops::Fn(&__Context) -> __Output,)*
@@ -72,7 +72,8 @@ pub fn static_evaluator(input: TokenStream) -> TokenStream {
         }
         let (#(#stage_values,)*) = (#(#stage_exprs,)*);
         #root::Evaluator::from_static(__ScoreSetStaticStages((#(#tuple_values,)*)))
-    }).into()
+    })
+    .into()
 }
 
 fn strip_parens(expr: Expr) -> Expr {
