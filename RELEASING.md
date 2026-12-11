@@ -20,3 +20,10 @@ Configure two package-scoped repository Actions secrets:
 The publish script skips a package version that is already present on crates.io,
 so retrying after a partial publish is safe. Ordinary development commits that
 do not change the root `Cargo.toml` do not start a release.
+
+## Local checks
+
+Install the published [boring-linter v0.1.1 binary](https://github.com/jcfangc/boring-linter/releases/tag/v0.1.1)
+on your `PATH` and run `pre-commit install`. The pre-commit hook checks the
+repository's Rust and Python sources. Run `boring-linter check` to invoke
+the same source check directly.
