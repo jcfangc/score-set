@@ -15,9 +15,15 @@ pub use v01::{V01, V01Error};
 pub use vs01::{Vs01, Vs01Error};
 
 #[doc(hidden)]
-/// Implementation details for macro expansion; not a stable user API.
-pub mod __macro_support {
+/// Evaluator implementation details required by generated static plans.
+/// This is not a stable user API.
+pub mod __evaluator_support {
     pub use crate::evaluator::StageStorage;
+}
+
+#[doc(hidden)]
+/// Proc-macro entry points; not a stable user API.
+pub mod __macro_support {
     pub use score_set_macros::static_evaluator;
 }
 
