@@ -4,20 +4,22 @@
 
 extern crate alloc;
 
-mod evaluator;
-mod score;
-mod v01;
-mod vs01;
+pub mod traits;
+mod type_evaluator;
+mod type_metric;
+mod type_v01;
+mod type_vs01;
+mod type_weighted;
 
-pub use evaluator::{Evaluator, EvaluatorCursor};
-pub use score::{Intent, Measure, Metric, Score, Weighted};
-pub use v01::{V01, V01Error};
-pub use vs01::{Vs01, Vs01Error};
+pub use type_evaluator::{Evaluator, EvaluatorCursor};
+pub use type_metric::Metric;
+pub use type_v01::{V01, V01Error};
+pub use type_vs01::{Vs01, Vs01Error};
+pub use type_weighted::Weighted;
 
 #[doc(hidden)]
-/// Implementation details for macro expansion; not a stable user API.
+/// Proc-macro entry points; not a stable user API.
 pub mod __macro_support {
-    pub use crate::evaluator::{StageStorage, from_static};
     pub use score_set_macros::static_evaluator;
 }
 

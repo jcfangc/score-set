@@ -9,6 +9,13 @@ repos:
         always_run: true
         verbose: true
 
+      - id: boring-linter
+        name: boring-linter source checks
+        entry: boring-linter check
+        language: system
+        pass_filenames: false
+        types_or: [rust, python]
+
       - id: cargo-check
         name: cargo check
         entry: cargo check

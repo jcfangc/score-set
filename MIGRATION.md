@@ -1,4 +1,18 @@
-# Migrating to 5.0 and 6.0
+# Migrating to 5.0, 6.0, and 7.0
+
+## From 6.x to 7.0: import traits from `score_set::traits`
+
+Replace `use score_set::{Intent, Measure, Score};` with:
+
+```rust
+use score_set::traits::{Intent, Measure, Score};
+```
+
+If you refer to the stage dispatch protocol directly, use
+`score_set::traits::StageStorage`. Concrete types such as `Metric`,
+`Weighted`, and `Evaluator`, and the `static_evaluator!` macro, remain
+available at the crate root. Evaluator construction and cursor behavior
+are unchanged.
 
 Version 5 restores typed score composition and changes evaluator stages to
 receive Context through a shared reference. This is a breaking API release;
@@ -22,7 +36,8 @@ The 5.0 score layer keeps the useful composition boundary from 3.1, but returns
 For example, a 3.1 `metric64` pipeline becomes:
 
 ```rust
-use score_set::{Intent, Measure, Metric, Score, V01, Weighted};
+use score_set::traits::{Intent, Measure, Score};
+use score_set::{Metric, V01, Weighted};
 
 struct Length;
 impl Measure<str> for Length {
@@ -100,13 +115,13 @@ application's mapping from that observation to `V01`, then combine them with
 
 ```rust
 struct Length;
-impl score_set::Measure<String> for Length {
+impl score_set::traits::Measure<String> for Length {
     type Output = usize;
     fn measure(&self, context: &String) -> usize { context.len() }
 }
 
 struct Preference;
-impl score_set::Intent for Preference {
+impl score_set::traits::Intent for Preference {
     type Input = usize;
     fn evaluate(&self, value: usize) -> score_set::V01 {
         score_set::V01::new((value as f64 / 100.0).min(1.0))
@@ -115,7 +130,7 @@ impl score_set::Intent for Preference {
 
 let metric = score_set::Metric::new(Length, Preference);
 let weighted = score_set::Weighted::new(metric, score_set::V01::new(0.5));
-let score = score_set::Score::score(&weighted, &String::from("example"));
+let score = score_set::traits::Score::score(&weighted, &String::from("example"));
 ```
 
 ## From 5.x to 6.0: prepare dynamic stages before constructing the evaluator

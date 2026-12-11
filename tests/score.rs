@@ -1,4 +1,5 @@
-use score_set::{Intent, Measure, Metric, Score, V01, Weighted};
+use score_set::traits::{Intent, Measure, Score};
+use score_set::{Metric, V01, Weighted};
 use std::cell::Cell;
 
 struct PortionedValue {
