@@ -4,16 +4,18 @@
 
 extern crate alloc;
 
-mod evaluator;
-mod score;
 pub mod traits;
-mod v01;
-mod vs01;
+mod type_evaluator;
+mod type_metric;
+mod type_v01;
+mod type_vs01;
+mod type_weighted;
 
-pub use evaluator::{Evaluator, EvaluatorCursor};
-pub use score::{Metric, Weighted};
-pub use v01::{V01, V01Error};
-pub use vs01::{Vs01, Vs01Error};
+pub use type_evaluator::{Evaluator, EvaluatorCursor};
+pub use type_metric::Metric;
+pub use type_v01::{V01, V01Error};
+pub use type_vs01::{Vs01, Vs01Error};
+pub use type_weighted::Weighted;
 
 #[doc(hidden)]
 /// Proc-macro entry points; not a stable user API.

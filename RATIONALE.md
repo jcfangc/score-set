@@ -1,5 +1,13 @@
 # Design rationale
 
+## Source layout
+
+The main types live in `src/type_<name>.rs`. `EvaluatorCursor` is defined
+under `src/type_evaluator/` because it borrows an evaluator's stage storage
+and is created by that evaluator. The numeric errors stay with the types
+whose constructors return them. `src/traits.rs` defines the public trait
+module, and `src/lib.rs` exposes the concrete types at the crate root.
+
 ## Score composition
 
 `Measure<C>` captures an objective observation and may return any output type.
