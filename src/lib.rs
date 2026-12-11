@@ -17,7 +17,7 @@ pub use vs01::{Vs01, Vs01Error};
 #[doc(hidden)]
 /// Implementation details for macro expansion; not a stable user API.
 pub mod __macro_support {
-    pub use crate::evaluator::{StageStorage, from_static};
+    pub use crate::evaluator::StageStorage;
     pub use score_set_macros::static_evaluator;
 }
 

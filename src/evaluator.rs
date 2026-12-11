@@ -21,13 +21,13 @@ impl<S> Evaluator<S> {
     }
 }
 
-/// Constructs the storage value emitted by `static_evaluator!`.
-#[doc(hidden)]
-pub fn from_static<S>(stages: S) -> Evaluator<S> {
-    Evaluator { stages }
-}
-
 impl Evaluator<()> {
+    /// Constructs static stage storage emitted by `static_evaluator!`.
+    #[doc(hidden)]
+    pub fn from_static<S>(stages: S) -> Evaluator<S> {
+        Evaluator { stages }
+    }
+
     /// Creates a dynamically dispatched evaluator from pre-boxed stages.
     ///
     /// Each stage must implement `Send + Sync`; Context and Output are not
