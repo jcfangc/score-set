@@ -1,4 +1,18 @@
-# Migrating to 5.0 and 6.0
+# Migrating to 5.0, 6.0, and 7.0
+
+## From 6.x to 7.0: import traits from `score_set::traits`
+
+Replace `use score_set::{Intent, Measure, Score};` with:
+
+```rust
+use score_set::traits::{Intent, Measure, Score};
+```
+
+If you refer to the stage dispatch protocol directly, use
+`score_set::traits::StageStorage`. Concrete types such as `Metric`,
+`Weighted`, and `Evaluator`, and the `static_evaluator!` macro, remain
+available at the crate root. Evaluator construction and cursor behavior
+are unchanged.
 
 Version 5 restores typed score composition and changes evaluator stages to
 receive Context through a shared reference. This is a breaking API release;

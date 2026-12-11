@@ -1,12 +1,19 @@
 # Changelog
 
-## 6.0.0 (unreleased)
+## 7.0.0
+
+### Breaking changes
+
+- Moved `Measure`, `Intent`, and `Score` from the crate root to
+  `score_set::traits`. The module also exposes `StageStorage`, which the
+  static evaluator macro implements.
 
 ### Changed
 
-- Defined and documented the public `Measure`, `Intent`, `Score`, and
-  `StageStorage` traits in `score_set::traits`; the static evaluator macro now
-  implements `score_set::traits::StageStorage`.
+- Organized the source by type ownership and added a boring-linter
+  pre-commit check.
+
+## 6.0.0
 
 ### Breaking changes
 
